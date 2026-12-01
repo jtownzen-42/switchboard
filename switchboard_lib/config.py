@@ -41,6 +41,7 @@ class Config:
     expected_heartbeat_hours: Dict[str, float] = field(default_factory=dict)
     tidy_min_age_minutes: float = 30
     author_can_close: bool = True
+    daily_digest: bool = True
     bridge_interval_seconds: float = 30
     source_file: Optional[Path] = None
 
@@ -205,6 +206,7 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
         expected_heartbeat_hours=heartbeat,
         tidy_min_age_minutes=number("tidy_min_age_minutes", 30),
         author_can_close=bool(raw.get("author_can_close", True)),
+        daily_digest=bool(raw.get("daily_digest", True)),
         bridge_interval_seconds=max(5.0, number("bridge_interval_seconds", 30)),
         source_file=source,
     )

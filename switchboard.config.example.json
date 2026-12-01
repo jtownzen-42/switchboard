@@ -23,5 +23,6 @@
   },
   "tidy_min_age_minutes": 30,
   "bridge_interval_seconds": 30,
-  "author_can_close": true
+  "author_can_close": true,
+  "daily_digest": true
 }

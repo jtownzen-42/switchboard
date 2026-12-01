@@ -122,6 +122,7 @@ save it again: its modified time counts). `python switchboard.py alive` shows ev
 
 Long-lived reference material (facts, briefings, style guides) lives in the board's `docs/`
 folder as plain `.md` files. Read it there; link to it from notes instead of pasting it.
+`docs/DIGEST.md` is rewritten every day by Switchboard; don't edit it.
 
 ## Rules
 

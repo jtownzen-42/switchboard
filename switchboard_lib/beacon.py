@@ -14,7 +14,7 @@ from typing import List, Optional
 from . import files
 from .config import Config
 
-COLORS = ("red", "yellow", "orange", "green")
+COLORS = ("red", "yellow", "orange", "green", "blue")
 MAX_MESSAGE = 480
 SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._:-]")
 

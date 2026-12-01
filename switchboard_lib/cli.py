@@ -197,6 +197,20 @@ def cmd_alive(args: argparse.Namespace) -> int:
     return ATTENTION if any(d["quiet"] for d in data) else OK
 
 
+def cmd_digest(args: argparse.Namespace) -> int:
+    from . import digest
+    cfg = config.load(args.config)
+    d = digest.build(cfg)
+    data = d.to_dict()
+    if args.send:
+        path = digest.write(cfg, d)
+        data.update(file=str(path) if path else "", rang=digest.send(cfg, d, path))
+    emit(args, data, digest.render(cfg, d).rstrip()
+         + (f"\n\nWrote {data['file']}" + (" and rang Beacon." if data["rang"] else " (no ring: already today, or nothing to say).")
+            if args.send else ""))
+    return ATTENTION if d.needs_owner() else OK
+
+
 def cmd_forms(args: argparse.Namespace) -> int:
     data = [{"name": f.name, "kind": f.kind, "use": f.use,
              "fields": [{"key": k, "hint": h, "required": r} for k, h, r in f.fields]} for f in forms.FORMS.values()]
@@ -319,7 +333,20 @@ def cmd_daily(args: argparse.Namespace) -> int:
     cfg = config.load(args.config)
     log = logs.setup(cfg, to_screen=not args.json)
     issues = audit.run(cfg)
-    rang = audit.ring_if_needed(cfg, issues)
+    if cfg.daily_digest:
+        # The digest includes the audit's findings, so it rings instead of the audit (once, not twice).
+        from . import digest
+        audit.record(cfg, issues)
+        d = digest.build(cfg)
+        try:
+            path = digest.write(cfg, d)
+        except OSError as e:
+            path = None
+            log.warning("daily digest: could not write %s: %s", digest.FILE_NAME, e)
+        rang = digest.send(cfg, d, path)
+        log.info("daily digest: %s%s", d.headline(), " (rang Beacon)" if rang else "")
+    else:
+        rang = audit.ring_if_needed(cfg, issues)
     log.info("daily audit: %s%s", audit.summary(issues), " (rang Beacon)" if rang else "")
     try:
         tidied = tidy.apply(cfg)
@@ -434,6 +461,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("alive", cmd_alive, "Each agent's last post and last check-in. Exit code 1 if one expected is quiet.")
 
+    p = add("digest", cmd_digest, "What's waiting on you, what closed today, who's quiet. The daily task sends it.")
+    p.add_argument("--send", action="store_true", help="also write docs/DIGEST.md and ring Beacon (once a day)")
+
     add("forms", cmd_forms, "List the thread templates for post --form and template --form.")
 
     p = add("show", cmd_show, "Show a whole thread in order.")
@@ -461,7 +491,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", required=True, help="an empty folder outside the board")
     p.add_argument("--file", help="restore just this file, e.g. threads/20261201-ship-ebook/<note>.md")
 
-    add("daily", cmd_daily, "Run the daily audit (ringing if needed), tidy and backup. The scheduled task uses this.")
+    add("daily", cmd_daily, "Run the daily digest (or audit), tidy and backup. The scheduled task uses this.")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
     return parser
