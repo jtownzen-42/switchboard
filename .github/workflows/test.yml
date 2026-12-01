@@ -9,12 +9,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows is the main target. macOS is left out while the repo is private because its
-        # Actions minutes count ten times; add macos-latest here once the repo is public (free).
+        # Windows is the main target; macOS and Linux should also work.
         include:
           - {os: windows-latest, python: "3.9"}
           - {os: windows-latest, python: "3.13"}
           - {os: ubuntu-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -12,4 +12,3 @@ Things worth building next, roughly in order. None of them are started.
    is instant and doesn't depend on posting.
 5. **A public demo board.** A sample board with made-up threads in the repo, so someone new can
    try Switchboard in 30 seconds.
-6. **macOS in CI** once the repo is public (free for public repos).
