@@ -201,6 +201,10 @@ class Bridge:
 
     def _too_fresh(self, path: Path, now: datetime) -> bool:
         """True if the file changed in the last few seconds (by the real clock); look again next pass."""
+        if self.settle_seconds <= 0:
+            # Windows can stamp a just-written file a few milliseconds ahead of time.time(),
+            # so "age < 0" would wrongly hold it back.
+            return False
         try:
             return time.time() - path.stat().st_mtime < self.settle_seconds
         except OSError:
