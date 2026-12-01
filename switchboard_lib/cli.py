@@ -163,6 +163,16 @@ def cmd_bridge(args: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_audit(args: argparse.Namespace) -> int:
+    from . import audit
+    cfg = config.load(args.config)
+    issues = audit.run(cfg)
+    rang = audit.ring_if_needed(cfg, issues) if args.ring else False
+    data = {"summary": audit.summary(issues), "issues": [i.to_dict() for i in issues], "rang": rang}
+    emit(args, data, audit.report(issues) + ("\n\nRang Agent Beacon." if rang else ""))
+    return ATTENTION if issues else OK
+
+
 # ------------------------------------------------------------------ argument parsing
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
@@ -232,6 +242,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("bridge", cmd_bridge, "Watch the board and ring Agent Beacon (runs until stopped).")
     p.add_argument("--once", action="store_true", help="look once and exit")
     p.add_argument("--dry-run", action="store_true", help="look once and print what would ring; write nothing")
+
+    p = add("audit", cmd_audit, "Check the board for problems (read-only). Exit code 1 if anything needs you.")
+    p.add_argument("--ring", action="store_true", help="ring Agent Beacon (at most once a day) if something needs you")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
     return parser
