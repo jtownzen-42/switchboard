@@ -1,5 +1,18 @@
-config.json
+# Your personal settings and secrets never go in git.
+switchboard.config.json
+*.key
 .env
+
+# Board data, backups and logs belong on your disk, not in the repo.
+board/
+backups/
+logs/
+*.zip
+
+# Python and editor clutter
 __pycache__/
 *.pyc
 .venv/
+.tmp.*
+.DS_Store
+Thumbs.db

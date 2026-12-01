@@ -1,0 +1,26 @@
+{
+  "board_path": "G:\\My Drive\\Switchboard",
+  "owner": "alex",
+  "lead_agent": "atlas",
+  "agents": [
+    "atlas",
+    "nova",
+    "claude",
+    "gemini"
+  ],
+  "timezone": "America/Chicago",
+  "quiet_hours": {
+    "start": "01:00",
+    "end": "13:00"
+  },
+  "beacon_inbox": "G:\\My Drive\\AgentBeacon\\inbox",
+  "backup_dir": "",
+  "keep_daily": 14,
+  "keep_weekly": 8,
+  "stale_days": 7,
+  "expected_heartbeat_hours": {
+    "atlas": 24
+  },
+  "tidy_min_age_minutes": 30,
+  "bridge_interval_seconds": 30
+}
