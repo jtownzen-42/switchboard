@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import __version__, config, notes, posting
+from . import __version__, config, forms, notes, posting
 from .board import Board, BoardError
 
 OK, ATTENTION, REFUSED = 0, 1, 2
@@ -62,8 +62,14 @@ def open_board(args: argparse.Namespace) -> Board:
 
 def cmd_post(args: argparse.Namespace) -> int:
     board = open_board(args)
-    note = posting.post(board, sender=args.sender, to=args.to, kind=args.kind, title=args.title,
-                        body=read_body(args), priority=args.priority)
+    kind, body = args.kind, read_body(args)
+    if args.form:
+        form = forms.get(args.form)
+        kind, body = form.kind, forms.fill(form, forms.parse_fields(args.field), body)
+    elif args.field:
+        raise Refused("--field goes with --form (see: python switchboard.py forms)")
+    note = posting.post(board, sender=args.sender, to=args.to, kind=kind, title=args.title,
+                        body=body, priority=args.priority)
     emit(args, note.to_dict(), f"Posted {note.id}\nThread: {note.thread}")
     return OK
 
@@ -142,17 +148,21 @@ def cmd_template(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
     board = open_board(args)
     now = datetime.now(timezone.utc)
+    kind, details = args.kind, "Write the details here."
+    if args.form:
+        form = forms.get(args.form)
+        kind, details = form.kind, forms.blank(form)
     if args.thread:
         if board.get(args.thread) is None:
             raise Refused(f"no thread '{args.thread}'")
-        thread, body = args.thread, "Write your note here."
+        thread, body = args.thread, details if args.form else "Write your note here."
     else:
-        if args.kind != "request":
-            raise Refused("a new thread starts with a request; give --thread to reply to an existing one")
+        if kind == "reply":
+            raise Refused("a reply goes in an existing thread; give --thread")
         title = " ".join((args.title or "").split()) or "One line saying what this is about"
-        thread, body = board.new_thread_id(title, now), f"# {title}\n\nWrite the details here."
+        thread, body = board.new_thread_id(title, now), f"# {title}\n\n{details}"
     note = notes.build(thread=thread, sender=args.sender.lower(), to=posting._recipients(args.to),
-                       kind=args.kind, body=body, when=now, priority=args.priority)
+                       kind=kind, body=body, when=now, priority=args.priority)
     problems = notes.check(note, board.cfg.known_names(), thread)
     if problems:
         raise Refused("; ".join(problems))
@@ -160,6 +170,14 @@ def cmd_template(args: argparse.Namespace) -> int:
     text = notes.render(note)
     emit(args, {"file_name": name, "text": text},
          f"Save as inbox/{name} (write it as .{name} first, then rename):\n\n{text}")
+    return OK
+
+
+def cmd_forms(args: argparse.Namespace) -> int:
+    data = [{"name": f.name, "kind": f.kind, "use": f.use,
+             "fields": [{"key": k, "hint": h, "required": r} for k, h, r in f.fields]} for f in forms.FORMS.values()]
+    emit(args, data, forms.describe() + "\n\nExample: python switchboard.py post --from nova --to alex --form approval "
+         "--title \"Publish the ebook at $9?\" --field price=$9 --field link=https://... --field deadline=Friday")
     return OK
 
 
@@ -341,6 +359,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", required=True, action="append", help="who it is for (repeat or comma-separate)")
     p.add_argument("--kind", default="request", choices=posting.CLI_KINDS)
     p.add_argument("--title", required=True, help="one line saying what this thread is about")
+    p.add_argument("--form", choices=list(forms.FORMS), help="use a thread template (see: forms)")
+    p.add_argument("--field", action="append", help="a form field, key=value (repeat)")
     body_options(p)
 
     p = add("reply", cmd_reply, "Add a note to an open thread.")
@@ -380,8 +400,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kind", default="request", choices=posting.CLI_KINDS)
     group = p.add_mutually_exclusive_group()
     group.add_argument("--thread", help="an existing thread to add to")
-    group.add_argument("--title", help="title for a new thread (kind request)")
+    group.add_argument("--title", help="title for a new thread")
+    p.add_argument("--form", choices=list(forms.FORMS), help="lay the body out as a thread template (see: forms)")
     p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
+
+    add("forms", cmd_forms, "List the thread templates for post --form and template --form.")
 
     p = add("show", cmd_show, "Show a whole thread in order.")
     p.add_argument("thread")

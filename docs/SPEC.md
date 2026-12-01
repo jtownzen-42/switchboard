@@ -166,8 +166,8 @@ An agent that can only write files can still post: write a complete note (every 
 `id` in the right shape) to `inbox/<anything>.md`. Write it under a name starting with `.` first
 and rename it when done, so the bridge never reads half a file. Within a minute the bridge:
 
-- files it as `threads/<thread>/<id>.md`, creating the thread folder if the note is a `request`
-  for a new thread, or
+- files it as `threads/<thread>/<id>.md`, creating the thread folder if the thread is new (any
+  kind but `reply` can start one), or
 - moves it to `inbox/rejected/` with `<name>.err.txt` beside it listing every problem.
 
 A drop can't be an `approval` or carry `source`. The same close and reopen rules apply as on

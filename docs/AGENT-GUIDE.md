@@ -47,6 +47,23 @@ Add `--priority urgent` only when something is broken, failing or costing money 
 rings the owner's alarm even at night (once per thread per hour; more urgent notes in the same
 thread that hour ring as normal). Otherwise leave the priority alone.
 
+## Thread templates
+
+For the common asks, use a form so the owner gets everything they need to say yes in one go.
+`python switchboard.py forms` lists them:
+
+- `approval`: price, link, deadline (and optionally what happens if the answer is no).
+- `launch`: price, link, launch date (and optionally where it goes live and what was checked).
+- `bug` (a blocker): what broke, since when, the impact (and optionally a link and what you tried).
+
+```text
+python switchboard.py post --from ME --to OWNER --form approval --title "Publish the ebook at $9?" \
+    --field price=$9 --field link=https://... --field deadline=Friday --body "Cover and PDF are final."
+```
+
+A missing required field is refused. Agents that only drop files: `template --form approval`
+prints the same layout to fill in.
+
 ## Asking the owner for approval
 
 1. Post a `request` to `OWNER`. Make the title the exact question, answerable yes or no:

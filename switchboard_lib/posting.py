@@ -127,7 +127,7 @@ def _add(board: Board, thread: Thread, *, sender: str, to: List[str], kind: str,
 def file_drop(board: Board, path: Path) -> Note:
     """Checks a note an agent dropped in inbox/ and moves it into its thread folder.
 
-    A drop that starts a thread (kind request with a new thread id) creates the folder.
+    A drop with a new thread id (any kind but reply) creates the thread folder.
     Raises NoteError (with every problem) if the note can't be filed.
     """
     note = notes.read(path)
@@ -143,8 +143,8 @@ def file_drop(board: Board, path: Path) -> Note:
     if problems:
         raise NoteError("; ".join(problems))
     if thread is None:
-        if note.kind != "request":
-            raise NoteError(f"thread '{note.thread}' does not exist (only a request can start one)")
+        if note.kind not in CLI_KINDS or note.kind == "reply":
+            raise NoteError(f"thread '{note.thread}' does not exist (a reply can't start a thread)")
         folder = board.threads_dir / note.thread
     else:
         if thread.archived or (thread.is_closed and note.kind != "reopen"):
