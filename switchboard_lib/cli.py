@@ -186,6 +186,56 @@ def cmd_tidy(args: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_backup(args: argparse.Namespace) -> int:
+    from . import backup
+    cfg = config.load(args.config)
+    if args.list:
+        zips = backup.list_backups(cfg)
+        emit(args, [str(z) for z in zips], "\n".join(z.name for z in zips) or f"No backups in {cfg.backup_dir}.")
+        return OK
+    result = backup.backup(cfg)
+    emit(args, result.to_dict(), backup.describe(result))
+    return ATTENTION if result.error else OK
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    from . import backup
+    cfg = config.load(args.config)
+    zips = backup.list_backups(cfg)
+    if args.zip == "latest":
+        if not zips:
+            raise Refused(f"no backups in {cfg.backup_dir}")
+        zip_path = zips[-1]
+    else:
+        zip_path = Path(args.zip)
+        if not zip_path.is_file():
+            zip_path = cfg.backup_dir / args.zip
+        if not zip_path.is_file():
+            raise Refused(f"no backup named {args.zip} (see: python switchboard.py backup --list)")
+    try:
+        written = backup.restore(cfg, zip_path, Path(args.to), only=args.file)
+    except backup.BackupError as e:
+        raise Refused(str(e)) from None
+    emit(args, {"zip": str(zip_path), "to": args.to, "files": written},
+         f"Restored {len(written)} file{'s' if len(written) != 1 else ''} from {zip_path.name} into {args.to}")
+    return OK
+
+
+def cmd_daily(args: argparse.Namespace) -> int:
+    """What the 12:45 PM scheduled task runs: audit (ringing if needed), then backup."""
+    from . import audit, backup, logs
+    cfg = config.load(args.config)
+    log = logs.setup(cfg, to_screen=not args.json)
+    issues = audit.run(cfg)
+    rang = audit.ring_if_needed(cfg, issues)
+    log.info("daily audit: %s%s", audit.summary(issues), " (rang Beacon)" if rang else "")
+    result = backup.backup(cfg)
+    log.info("daily backup: %s", backup.describe(result))
+    data = {"audit": audit.summary(issues), "issues": len(issues), "rang": rang, "backup": result.to_dict()}
+    emit(args, data, f"{audit.summary(issues)}\n{backup.describe(result)}")
+    return ATTENTION if result.error else OK
+
+
 # ------------------------------------------------------------------ argument parsing
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
@@ -263,6 +313,16 @@ def build_parser() -> argparse.ArgumentParser:
     group = p.add_mutually_exclusive_group()
     group.add_argument("--apply", action="store_true", help="actually move them (and write a ledger)")
     group.add_argument("--undo", action="store_true", help="put back the moves of the last tidy")
+
+    p = add("backup", cmd_backup, "Zip the board to the backup folder and check the zip.")
+    p.add_argument("--list", action="store_true", help="list existing backups instead")
+
+    p = add("restore", cmd_restore, "Copy files out of a backup into a separate folder (never onto the board).")
+    p.add_argument("zip", help="backup file name or path, or 'latest'")
+    p.add_argument("--to", required=True, help="an empty folder outside the board")
+    p.add_argument("--file", help="restore just this file, e.g. threads/20261201-ship-ebook/<note>.md")
+
+    add("daily", cmd_daily, "Run the daily audit (ringing if needed) and backup. The scheduled task uses this.")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
     return parser

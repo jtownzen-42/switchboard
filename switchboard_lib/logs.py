@@ -16,8 +16,10 @@ FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 def setup(cfg: Config, to_screen: bool = True) -> logging.Logger:
     root = logging.getLogger("switchboard")
-    if getattr(root, "_switchboard_ready", False):
-        return root
+    for old in list(root.handlers):  # calling setup again (tests, a new config) starts fresh
+        if not isinstance(old, logging.NullHandler):
+            root.removeHandler(old)
+            old.close()
     root.setLevel(logging.INFO)
     folder = cfg.local_dir / "logs"
     try:
@@ -32,5 +34,4 @@ def setup(cfg: Config, to_screen: bool = True) -> logging.Logger:
         screen = logging.StreamHandler(sys.stderr)
         screen.setFormatter(logging.Formatter("%(message)s"))
         root.addHandler(screen)
-    root._switchboard_ready = True  # type: ignore[attr-defined]
     return root
