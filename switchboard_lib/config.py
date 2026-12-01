@@ -143,9 +143,14 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
             raise ConfigError(f"Config is missing '{key}'.")
         return raw[key]
 
+    def as_path(value: object) -> Path:
+        # A relative path counts from the config file's folder (the demo board relies on this).
+        path = Path(os.path.expandvars(str(value))).expanduser()
+        return path if path.is_absolute() or source is None else Path(source).resolve().parent / path
+
     def path_or_none(key: str) -> Optional[Path]:
         value = raw.get(key)
-        return Path(os.path.expandvars(str(value))).expanduser() if value else None
+        return as_path(value) if value else None
 
     def number(key: str, default: float) -> float:
         value = raw.get(key, default)
@@ -189,7 +194,7 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
 
     local_dir = path_or_none("local_dir") or default_local_dir()
     cfg = Config(
-        board_path=Path(os.path.expandvars(str(need("board_path")))).expanduser(),
+        board_path=as_path(need("board_path")),
         owner=owner,
         agents=agents,
         lead_agent=lead,

@@ -1,0 +1,3 @@
+agent: claude
+last: 2026-11-30T18:00:00.000Z
+note: editing the ebook

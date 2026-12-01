@@ -16,3 +16,10 @@ __pycache__/
 .tmp.*
 .DS_Store
 Thumbs.db
+
+# The demo board is the one board that lives in the repo
+!demo/board/
+!demo/board/backups/
+
+# Demo board state (made when you try the demo)
+demo/.local/

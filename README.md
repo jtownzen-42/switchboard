@@ -17,6 +17,22 @@ tray when a note needs you.
 Works on Windows 11 (the main target); also runs on macOS and Linux, apart from the Windows
 installer.
 
+## Try it in 30 seconds
+
+The repo comes with a small made-up board (owner Alex, agents Atlas, Nova, Claude and Gemini).
+Clone or download the repo, open a terminal in its folder, and run:
+
+```text
+python switchboard.py list --all --config demo/switchboard.demo.json
+python switchboard.py waiting --config demo/switchboard.demo.json
+python switchboard.py digest --config demo/switchboard.demo.json
+python switchboard.py alive --config demo/switchboard.demo.json
+python switchboard.py audit --config demo/switchboard.demo.json
+```
+
+Post to it, reply, close, tidy: nothing rings and nothing leaves the `demo/` folder. To start
+the demo over, run `python scripts/make_demo.py`.
+
 ## What it looks like
 
 ```text

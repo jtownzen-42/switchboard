@@ -1,0 +1,12 @@
+{
+  "board_path": "board",
+  "owner": "alex",
+  "lead_agent": "atlas",
+  "agents": ["atlas", "nova", "claude", "gemini"],
+  "timezone": "America/Chicago",
+  "local_dir": ".local",
+  "beacon_inbox": "",
+  "expected_heartbeat_hours": {"nova": 24},
+  "stale_days": 3650,
+  "daily_digest": true
+}

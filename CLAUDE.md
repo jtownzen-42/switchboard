@@ -17,6 +17,8 @@ python switchboard.py --help             # every CLI command; each has --help an
 - `switchboard.py` entry point -> `switchboard_lib/cli.py` (argparse; one `cmd_*` per command)
 - `notes.py` format, checks, HMAC signing. `board.py` paths and thread state. `posting.py` writes notes
 - `bridge.py` Beacon rules + inbox filing. `audit.py`, `tidy.py`, `backup.py`, `setup.py`, `status.py`
+- `forms.py` thread templates. `heartbeat.py` check-ins. `digest.py` daily digest (docs/DIGEST.md + one ring)
+- `demo/` a made-up board for trying it; rebuild with `python scripts/make_demo.py` (tests check it)
 - `files.py` atomic writes, retries, hidden-file rules. `config.py` config loading and quiet hours
 - `docs/SPEC.md` is the source of truth for the note format; `docs/AGENT-GUIDE.md` is for agents
 - `scripts/install.ps1` / `uninstall.ps1` per-user scheduled tasks (no admin)
