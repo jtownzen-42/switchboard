@@ -115,6 +115,28 @@ def cmd_list(args: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_waiting(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    name = (args.who or board.cfg.owner).lower()
+    if name not in board.cfg.known_names():
+        raise Refused(f"'{name}' is not the owner or a configured agent")
+    found = []
+    for thread in board.threads():
+        note = thread.waiting_on(name)
+        if note is not None:
+            found.append((thread, note))
+    found.sort(key=lambda pair: pair[1].sort_key())  # longest waiting first
+    lines = [f"{len(found)} thread{'s' if len(found) != 1 else ''} waiting on {name}"
+             + (", longest waiting first:" if found else ".")]
+    for thread, note in found:
+        tag = " URGENT" if note.priority == "urgent" else ""
+        lines.append(f"  {ago(note.created):>9}  {note.sender:<8} {note.kind:<8}{tag}  {thread.id}  {note.summary[:60]}")
+    data = [{"thread": t.id, "title": t.title, "waiting_since": n.fields.get("created", ""), "note": n.to_dict()}
+            for t, n in found]
+    emit(args, data, "\n".join(lines))
+    return OK
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     board = open_board(args)
     thread = board.get(args.thread)
@@ -322,6 +344,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(which="open")
     p.add_argument("--to", help="only threads whose latest note is to this name")
     p.add_argument("--from", dest="sender", help="only threads this name posted in")
+
+    p = add("waiting", cmd_waiting, "Open threads with a note to you that you haven't answered yet.")
+    p.add_argument("--for", dest="who", help="whose list (default: the owner); agents use their own name")
 
     p = add("show", cmd_show, "Show a whole thread in order.")
     p.add_argument("thread")

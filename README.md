@@ -92,6 +92,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | `post --from ME --to NAME --title "..." [--kind] [--priority] [--body/--body-file]` | Start a thread |
 | `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE]` | Add a note to an open thread |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
+| `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
 | `close THREAD --from ME` / `reopen THREAD --from ME` | Owner or lead agent only |
 | `status` | Board health on one screen |

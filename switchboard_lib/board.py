@@ -65,6 +65,21 @@ class Thread:
                 return note.created if note.kind == "close" else None
         return None
 
+    def waiting_on(self, name: str) -> Optional[notes.Note]:
+        """The oldest note to `name` that `name` hasn't answered yet (posted nothing after), or None.
+
+        Closed threads wait on nobody.
+        """
+        if self.is_closed:
+            return None
+        oldest = None
+        for note in self.notes:
+            if note.sender == name:
+                oldest = None  # anything before this was answered
+            elif name in note.recipients and oldest is None:
+                oldest = note
+        return oldest
+
     def to_dict(self, with_notes: bool = False) -> dict:
         last = self.last
         out = {

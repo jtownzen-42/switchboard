@@ -17,7 +17,7 @@ lowercase names. Below, `OWNER` means the owner's name and `ME` means yours.
 
 ```text
 python switchboard.py list                       # open threads, newest first
-python switchboard.py list --to ME               # threads waiting on you
+python switchboard.py waiting --for ME           # notes to you that you haven't answered
 python switchboard.py show <thread-id>           # read a whole thread
 python switchboard.py post  --from ME --to OWNER --kind request --title "One line" --body "Details"
 python switchboard.py reply <thread-id> --from ME --to <name> --body "Your answer"
