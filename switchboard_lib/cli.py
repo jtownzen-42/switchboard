@@ -137,6 +137,32 @@ def cmd_waiting(args: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_template(args: argparse.Namespace) -> int:
+    """Prints a complete, valid note to fill in and drop in inbox/ (for agents without Python)."""
+    from datetime import datetime, timezone
+    board = open_board(args)
+    now = datetime.now(timezone.utc)
+    if args.thread:
+        if board.get(args.thread) is None:
+            raise Refused(f"no thread '{args.thread}'")
+        thread, body = args.thread, "Write your note here."
+    else:
+        if args.kind != "request":
+            raise Refused("a new thread starts with a request; give --thread to reply to an existing one")
+        title = " ".join((args.title or "").split()) or "One line saying what this is about"
+        thread, body = board.new_thread_id(title, now), f"# {title}\n\nWrite the details here."
+    note = notes.build(thread=thread, sender=args.sender.lower(), to=posting._recipients(args.to),
+                       kind=args.kind, body=body, when=now, priority=args.priority)
+    problems = notes.check(note, board.cfg.known_names(), thread)
+    if problems:
+        raise Refused("; ".join(problems))
+    name = f"{note.id}.md"
+    text = notes.render(note)
+    emit(args, {"file_name": name, "text": text},
+         f"Save as inbox/{name} (write it as .{name} first, then rename):\n\n{text}")
+    return OK
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     board = open_board(args)
     thread = board.get(args.thread)
@@ -347,6 +373,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("waiting", cmd_waiting, "Open threads with a note to you that you haven't answered yet.")
     p.add_argument("--for", dest="who", help="whose list (default: the owner); agents use their own name")
+
+    p = add("template", cmd_template, "Print a ready-to-fill note for agents that can only drop files in inbox/.")
+    p.add_argument("--from", dest="sender", required=True)
+    p.add_argument("--to", required=True, action="append")
+    p.add_argument("--kind", default="request", choices=posting.CLI_KINDS)
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--thread", help="an existing thread to add to")
+    group.add_argument("--title", help="title for a new thread (kind request)")
+    p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
 
     p = add("show", cmd_show, "Show a whole thread in order.")
     p.add_argument("thread")

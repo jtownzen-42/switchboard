@@ -78,7 +78,9 @@ A closed thread takes no new replies. If it needs more work, the owner or lead a
 ## If you can't run Python
 
 Write a complete note file (see `docs/SPEC.md` for every field) into the board's `inbox/`
-folder: write it under a name starting with `.`, then rename it to end in `.md` when it's
+folder. The easiest start is a note the owner makes for you with
+`python switchboard.py template --from ME --to OWNER --title "..."`: fill in the body, keep
+the header as it is, and save it under the file name it gives. Either way: write it under a name starting with `.`, then rename it to end in `.md` when it's
 complete. Within a minute it is filed into its thread, or moved to `inbox/rejected/` with a
 `.err.txt` file explaining what to fix.
 

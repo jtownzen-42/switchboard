@@ -94,6 +94,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
+| `template --from ME --to NAME [--title "..." / --thread THREAD]` | Print a ready-to-fill note to drop in `inbox/` |
 | `close THREAD --from ME` / `reopen THREAD --from ME` | Owner or lead agent only |
 | `status` | Board health on one screen |
 | `audit [--ring]` | Read-only check; exit code 1 if anything needs you |
