@@ -7,7 +7,7 @@
   2. Runs "switchboard.py setup" (config, board folders, local folder, Beacon key, docs).
   3. Creates two scheduled tasks under \Switchboard\ in Task Scheduler, for this user only:
        Switchboard Bridge  - starts at logon, watches the board, rings Agent Beacon
-       Switchboard Daily   - every day at 12:45 PM, audit then backup
+       Switchboard Daily   - every day at 12:45 PM, audit, tidy, then backup
      Both run hidden with pythonw. Logs: %LOCALAPPDATA%\Switchboard\logs\switchboard.log
 
   Run from the repo folder:
@@ -60,11 +60,11 @@ $dailySettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStop
     -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskPath $taskPath -TaskName "Switchboard Daily" -Action $dailyAction `
     -Trigger $dailyTrigger -Settings $dailySettings -Principal $principal -Force `
-    -Description "Switchboard audit and backup." | Out-Null
+    -Description "Switchboard audit, tidy and backup." | Out-Null
 
 Start-ScheduledTask -TaskPath $taskPath -TaskName "Switchboard Bridge"
 Write-Output ""
 Write-Output "Installed. Two tasks are in Task Scheduler under \Switchboard\:"
 Write-Output "  Switchboard Bridge  runs now and at every logon"
-Write-Output "  Switchboard Daily   audit + backup every day at $DailyTime (catches up if the PC was off)"
+Write-Output "  Switchboard Daily   audit + tidy + backup every day at $DailyTime (catches up if the PC was off)"
 Write-Output "Check it any time with: python `"$script`" status"

@@ -113,6 +113,21 @@ class BackupTests(BoardTestCase):
         code, data = self.run_json("daily")
         self.assertEqual(code, 0)
         self.assertTrue(data["backup"]["verified"])
+        self.assertTrue(data["tidy"]["applied"])
+
+    def test_daily_tidies_closed_threads_before_the_backup(self):
+        import os, time
+        posting.close(self.board, self.note.thread, sender="jason")
+        old = time.time() - 3600
+        folder = self.board_path / "threads" / self.note.thread
+        for p in list(folder.iterdir()) + [folder]:
+            os.utime(p, (old, old))
+        code, data = self.run_json("daily")
+        self.assertEqual(code, 0)
+        self.assertEqual([m["thread"] for m in data["tidy"]["moves"] if m["done"]], [self.note.thread])
+        import zipfile
+        with zipfile.ZipFile(data["backup"]["zip_path"]) as zf:
+            self.assertTrue(any(n.startswith("done/") and self.note.thread in n for n in zf.namelist()))
 
 
 if __name__ == "__main__":

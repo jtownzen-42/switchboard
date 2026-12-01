@@ -74,7 +74,7 @@ is one page you paste into any AI agent so it knows how to use the board.
 5. Double-click `scripts\install.cmd`. It checks Python, creates your Beacon key and local
    folder, and adds two scheduled tasks for your user only (no admin):
    - **Switchboard Bridge** runs at logon and rings Agent Beacon.
-   - **Switchboard Daily** runs the audit and backup every day at 12:45 PM.
+   - **Switchboard Daily** runs the audit, moves closed threads to `done/`, and backs up, every day at 12:45 PM.
 6. Check it: `python switchboard.py status`.
 
 To remove the tasks: `powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1`. Your
@@ -100,7 +100,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | `backup [--list]` | Make a verified zip, or list zips |
 | `restore ZIP --to FOLDER [--file PATH]` | Copy files out of a backup into a separate folder |
 | `bridge [--once] [--dry-run]` | Watch the board and ring Agent Beacon |
-| `daily` | Audit (ringing if needed), then backup: what the scheduled task runs |
+| `daily` | Audit (ringing if needed), tidy, then backup: what the scheduled task runs |
 | `setup` | First-time setup; safe to re-run |
 
 Exit codes: `0` worked, `1` needs attention, `2` refused (the reason is printed on one line).

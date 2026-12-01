@@ -224,17 +224,24 @@ def cmd_restore(args: argparse.Namespace) -> int:
 
 
 def cmd_daily(args: argparse.Namespace) -> int:
-    """What the 12:45 PM scheduled task runs: audit (ringing if needed), then backup."""
-    from . import audit, backup, logs
+    """What the 12:45 PM scheduled task runs: audit (ringing if needed), tidy, then backup."""
+    from . import audit, backup, logs, tidy
     cfg = config.load(args.config)
     log = logs.setup(cfg, to_screen=not args.json)
     issues = audit.run(cfg)
     rang = audit.ring_if_needed(cfg, issues)
     log.info("daily audit: %s%s", audit.summary(issues), " (rang Beacon)" if rang else "")
+    try:
+        tidied = tidy.apply(cfg)
+        tidy_text = tidied.message
+    except (BoardError, OSError) as e:  # an unreadable board is already reported by the audit
+        tidied, tidy_text = None, f"Tidy skipped: {e}"
+    log.info("daily tidy: %s", tidy_text)
     result = backup.backup(cfg)
     log.info("daily backup: %s", backup.describe(result))
-    data = {"audit": audit.summary(issues), "issues": len(issues), "rang": rang, "backup": result.to_dict()}
-    emit(args, data, f"{audit.summary(issues)}\n{backup.describe(result)}")
+    data = {"audit": audit.summary(issues), "issues": len(issues), "rang": rang,
+            "tidy": tidied.to_dict() if tidied else {"error": tidy_text}, "backup": result.to_dict()}
+    emit(args, data, f"{audit.summary(issues)}\n{tidy_text}\n{backup.describe(result)}")
     return ATTENTION if result.error else OK
 
 
@@ -341,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", required=True, help="an empty folder outside the board")
     p.add_argument("--file", help="restore just this file, e.g. threads/20261201-ship-ebook/<note>.md")
 
-    add("daily", cmd_daily, "Run the daily audit (ringing if needed) and backup. The scheduled task uses this.")
+    add("daily", cmd_daily, "Run the daily audit (ringing if needed), tidy and backup. The scheduled task uses this.")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
     return parser
