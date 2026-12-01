@@ -69,6 +69,19 @@ class BridgeTests(BoardTestCase):
             with self.subTest(kind=kind, priority=priority):
                 self.assertEqual(by_title[f"case {i}"], color)
 
+    def test_red_at_most_once_per_thread_per_hour(self):
+        self.start()
+        note = self.post(priority="urgent", title="on fire")
+        self.assertEqual([r["color"] for r in self.bridge.run_once(DAYTIME).rung], ["red"])
+        posting.reply(self.board, note.thread, sender="nyx", to=["jason"], kind="update", body="still on fire",
+                      priority="urgent")
+        self.assertEqual([r["color"] for r in self.bridge.run_once(DAYTIME + timedelta(minutes=20)).rung], ["yellow"])
+        self.post(priority="urgent", title="other fire")  # another thread still rings red
+        self.assertEqual([r["color"] for r in self.bridge.run_once(DAYTIME + timedelta(minutes=21)).rung], ["red"])
+        posting.reply(self.board, note.thread, sender="nyx", to=["jason"], kind="update", body="worse",
+                      priority="urgent")
+        self.assertEqual([r["color"] for r in self.bridge.run_once(DAYTIME + timedelta(minutes=61)).rung], ["red"])
+
     def test_quiet_hours_hold_yellow_but_not_red_or_green(self):
         self.bridge.run_once(QUIET)
         self.post(title="needs a yes")

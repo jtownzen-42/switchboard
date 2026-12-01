@@ -137,7 +137,7 @@ when a small JSON file lands in its inbox folder. The Switchboard bridge writes 
 
 | A new note to the owner that is | Rings |
 | --- | --- |
-| `priority: urgent` (broken, failing, on fire) | red, even in quiet hours |
+| `priority: urgent` (broken, failing, on fire) | red, even in quiet hours; once per thread per hour, then yellow |
 | `kind: blocker` | yellow |
 | `kind: refund` | orange |
 | `kind: sale` | green |

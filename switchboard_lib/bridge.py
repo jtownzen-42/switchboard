@@ -3,7 +3,8 @@
 Rules (docs/SPEC.md has the full list):
   - Only notes whose `to` includes the owner ring. Agent-to-agent talk is silent.
   - Notes from the owner, or written by Beacon itself, never ring.
-  - priority urgent -> red (rings anytime). blocker -> yellow. refund -> orange. sale -> green.
+  - priority urgent -> red (rings anytime), at most once per thread per hour; a second
+    urgent note in that hour rings yellow instead. blocker -> yellow. refund -> orange. sale -> green.
     Anything else to the owner -> yellow.
   - Yellow is held during quiet hours and released when they end, minus threads closed meanwhile.
   - Each note rings at most once. On its very first start the bridge remembers everything already
@@ -29,6 +30,7 @@ from .notes import Note, NoteError
 VERSION = 1
 SETTLE_SECONDS = 5           # a file changed more recently than this may still be syncing
 FORGET_AFTER = timedelta(days=120)
+RED_LIMIT = timedelta(hours=1)  # one red ring per thread per hour; more urgent notes ring yellow
 APPROVE_CHOICES = ["Approve", "Not now"]
 
 log = logging.getLogger("switchboard.bridge")
@@ -90,6 +92,7 @@ class Bridge:
         if isinstance(data, dict) and data.get("version") == VERSION:
             data.setdefault("seen", {})
             data.setdefault("held", [])
+            data.setdefault("red", {})
             return data
         return None
 
@@ -99,7 +102,7 @@ class Bridge:
         st = self.load_state()
         first_run = st is None
         if st is None:
-            st = {"version": VERSION, "seen": {}, "held": [], "started": notes.iso(now)}
+            st = {"version": VERSION, "seen": {}, "held": [], "red": {}, "started": notes.iso(now)}
 
         try:
             self.board.check_readable()
@@ -142,6 +145,13 @@ class Bridge:
                     color = classify(note, self.cfg)
                     if color is None:
                         continue
+                    if color == "red":
+                        last_red = notes.parse_time(st["red"].get(note.thread, ""))
+                        if last_red and now - last_red < RED_LIMIT:
+                            color = "yellow"  # keeps the tray trustworthy: no red storms from one thread
+                            log.info("urgent again within the hour, ringing yellow: %s", note.id)
+                        else:
+                            st["red"][note.thread] = stamp
                     payload = alert_for(note, color, self.cfg)
                     if color == "yellow" and self.cfg.in_quiet_hours(now):
                         st["held"].append({"thread": note.thread, "note": note.id, "alert": payload})
@@ -159,6 +169,11 @@ class Bridge:
                 else:
                     self._send(item["alert"], now, dry_run, result.released)
             st["held"] = []
+
+        for thread_id, when in list(st["red"].items()):
+            parsed = notes.parse_time(when)
+            if parsed is None or now - parsed >= RED_LIMIT:
+                del st["red"][thread_id]
 
         cutoff = now - FORGET_AFTER
         for note_id, when in list(seen.items()):

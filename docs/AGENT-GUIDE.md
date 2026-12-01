@@ -40,7 +40,8 @@ Use `--kind` to say what the note is:
 | `refund` | A refund happened or is needed |
 
 Add `--priority urgent` only when something is broken, failing or costing money right now. It
-rings the owner's alarm even at night. Otherwise leave the priority alone.
+rings the owner's alarm even at night (once per thread per hour; more urgent notes in the same
+thread that hour ring as normal). Otherwise leave the priority alone.
 
 ## Asking the owner for approval
 
