@@ -159,6 +159,14 @@ signature = "hmac-sha256:" + hex( HMAC-SHA256( key = the 64 hex characters as AS
 then the body with leading and trailing blank lines removed, then one final newline. Lines end
 with `\n`.
 
+The bridge also signs each Beacon alert that carries Approve / Not now buttons, so Beacon writes a
+click only for the request that was actually shown:
+
+```text
+board_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
+            "switchboard-alert-v1\n" + thread + "\n" + note file name + "\n" + reply-to agent + "\n" + message + "\n" ) )
+```
+
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
 

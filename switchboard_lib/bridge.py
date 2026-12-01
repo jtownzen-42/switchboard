@@ -14,6 +14,8 @@ The bridge also files notes dropped in inbox/ into their threads.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import os
 import time
@@ -68,6 +70,17 @@ def classify(note: Note, cfg: Config) -> Optional[str]:
     return RING_COLORS.get(note.kind)
 
 
+def alert_signing_text(thread: str, note_file: str, reply_to: str, message: str) -> str:
+    """What board_sig covers. Agent Beacon checks it before writing the owner's click to the board,
+    so a file dropped in Beacon's inbox by anything else can't point a click at the wrong request."""
+    return f"switchboard-alert-v1\n{thread}\n{note_file}\n{reply_to}\n{message}\n"
+
+
+def sign_alert(payload: dict, key: bytes) -> str:
+    text = alert_signing_text(payload["board_thread"], payload["board_note"], payload["board_reply_to"], payload["message"])
+    return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def alert_for(note: Note, color: str, cfg: Config) -> dict:
     rest = note.body.strip().split("\n", 1)[1].strip() if "\n" in note.body.strip() else ""
     message = note.summary
@@ -81,9 +94,13 @@ def alert_for(note: Note, color: str, cfg: Config) -> dict:
         choices = APPROVE_CHOICES
         extra = {"board_thread": note.thread, "board_note": note.path.name,
                  "board_reply_to": note.sender, "board_in_reply_to": note.id}
-    return beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
-                        message=message, open_path=str(note.path) if note.path else "",
-                        choices=choices, extra=extra)
+    payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
+                           message=message, open_path=str(note.path) if note.path else "",
+                           choices=choices, extra=extra)
+    key = notes.load_key(cfg.beacon_key_path) if choices else None
+    if key is not None:
+        payload["board_sig"] = sign_alert(payload, key)
+    return payload
 
 
 class Bridge:

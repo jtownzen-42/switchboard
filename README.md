@@ -175,7 +175,7 @@ when a small JSON file lands in its inbox folder. The Switchboard bridge writes 
 - Yellow is held during quiet hours and released when they end, except for threads closed meanwhile.
 - If the board can't be read, or a backup fails, it rings red once.
 
-A yellow `request` or `blocker` has **Approve** and **Not now** buttons. Beacon writes your
+A yellow `request` or `blocker` has **Approve** and **Not now** buttons. The bridge signs those alerts with the same local key (`board_sig`), and Beacon writes a click back only for an alert whose signature checks out, so nothing else that can drop a file in Beacon's inbox can aim your click at a different request. Beacon writes your
 answer into the thread as a note with `source: agent-beacon-tray`, `in_reply_to` the request,
 and a signature made with the shared key in your local folder. That signed note is the only
 thing Switchboard treats as your answer; the command line can't write one, and the audit

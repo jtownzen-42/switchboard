@@ -45,6 +45,35 @@ class BridgeTests(BoardTestCase):
         self.assertIn("Ship it", alert["message"])
         self.assertEqual(list(self.beacon_inbox.glob(".tmp.*")), [])
 
+    def test_alert_signature_matches_beacons_shared_vector(self):
+        from switchboard_lib import bridge
+        key = ("0123456789abcdef" * 4).encode("ascii")
+        payload = {"board_thread": "20261201-ship-ebook", "board_note": "20261201-213012Z-nyx-request-a1f3.md",
+                   "board_reply_to": "nyx",
+                   "message": "Ship the ebook\nThe cover and PDF are final.\nThread: 20261201-ship-ebook"}
+        # Agent Beacon's --self-test-board checks the same value (SwitchboardReplyWriter.AlertSignatureOk).
+        self.assertEqual(bridge.sign_alert(payload, key),
+                         "hmac-sha256:cd83e961968a7c2f89f9b2ab5a80c4f3259e9dcc715625af318feae3535471eb")  # secret-scan: ignore (public test vector)
+
+    def test_alerts_with_buttons_are_signed_when_the_key_exists(self):
+        from switchboard_lib import bridge
+        self.start()
+        self.post()
+        self.bridge.run_once(DAYTIME)
+        self.assertNotIn("board_sig", self.beacon_files()[0])  # no key yet: Beacon won't write the click
+        self.local_dir.mkdir(parents=True, exist_ok=True)
+        key = "ab" * 32
+        (self.local_dir / "beacon.key").write_text(key, encoding="utf-8")
+        self.post(title="Second ask")
+        self.bridge.run_once(DAYTIME + timedelta(minutes=1))
+        signed = [a for a in self.beacon_files() if "Second ask" in a["message"]][0]
+        self.assertEqual(signed["board_sig"], bridge.sign_alert(signed, key.encode("ascii")))
+
+    def test_message_is_what_beacon_will_keep(self):
+        from switchboard_lib import beacon
+        self.assertEqual(beacon.plain("a\tb\u200b c\x07\r\nd"), "a b c\nd")
+        self.assertEqual(beacon.plain("\n".join("123456789")).count("\n"), 7)
+
     def test_agent_to_agent_is_silent(self):
         self.start()
         self.post(sender="nyx", to=("claude",))

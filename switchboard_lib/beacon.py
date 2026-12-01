@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -19,11 +20,24 @@ MAX_MESSAGE = 480
 SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._:-]")
 
 
+def plain(text: str) -> str:
+    """The message as Beacon will store it: tabs as spaces, no control or invisible formatting
+    characters, at most 8 lines. Beacon's alert signature covers this exact text."""
+    out = []
+    for ch in text.replace("\r\n", "\n"):
+        if ch == "\t":
+            out.append(" ")
+        elif ch == "\n" or not (unicodedata.category(ch) in ("Cc", "Cf")):
+            out.append(ch)
+    lines = "".join(out).strip().split("\n")
+    return "\n".join(lines[:7] + ([" ".join(lines[7:])] if len(lines) > 7 else [])).strip()
+
+
 def alert(*, alert_id: str, color: str, agent: str, message: str, open_path: str = "",
           choices: Optional[List[str]] = None, extra: Optional[dict] = None) -> dict:
     if color not in COLORS:
         raise ValueError(f"unknown colour {color}")
-    message = message.strip() or "New Switchboard note."
+    message = plain(message) or "New Switchboard note."
     if len(message) > MAX_MESSAGE:
         message = message[:MAX_MESSAGE - 1].rstrip() + "…"
     payload = {
