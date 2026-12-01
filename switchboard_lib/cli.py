@@ -1,0 +1,225 @@
+"""The `switchboard.py` command line. Each command is one small function near the bottom.
+
+Exit codes: 0 worked, 1 something needs attention (audit found issues, a step failed),
+2 refused (a bad note or bad input; the reason is printed on one line).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+from . import __version__, config, notes, posting
+from .board import Board, BoardError
+
+OK, ATTENTION, REFUSED = 0, 1, 2
+
+
+class Refused(Exception):
+    """Stops a command with exit code 2 and a one-line reason."""
+
+
+# ------------------------------------------------------------------ output helpers
+
+def emit(args: argparse.Namespace, data: object, text: str) -> None:
+    if getattr(args, "json", False):
+        print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+    else:
+        print(text)
+
+
+def ago(when: Optional[datetime], now: Optional[datetime] = None) -> str:
+    if when is None:
+        return "?"
+    seconds = ((now or datetime.now(timezone.utc)) - when).total_seconds()
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{int(seconds // size)}{unit} ago"
+    return "just now"
+
+
+def read_body(args: argparse.Namespace) -> str:
+    if getattr(args, "body", None):
+        return args.body
+    if getattr(args, "body_file", None):
+        return Path(args.body_file).read_text(encoding="utf-8-sig")
+    if not sys.stdin.isatty():
+        return sys.stdin.read()
+    return ""
+
+
+def open_board(args: argparse.Namespace) -> Board:
+    cfg = config.load(args.config)
+    board = Board(cfg)
+    board.check_readable()
+    return board
+
+
+# ------------------------------------------------------------------ board commands
+
+def cmd_post(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    note = posting.post(board, sender=args.sender, to=args.to, kind=args.kind, title=args.title,
+                        body=read_body(args), priority=args.priority)
+    emit(args, note.to_dict(), f"Posted {note.id}\nThread: {note.thread}")
+    return OK
+
+
+def cmd_reply(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    body = read_body(args)
+    if not body.strip():
+        raise Refused("the reply needs a body (--body, --body-file, or piped text)")
+    note = posting.reply(board, args.thread, sender=args.sender, to=args.to, kind=args.kind, body=body,
+                         priority=args.priority, in_reply_to=args.in_reply_to or "")
+    emit(args, note.to_dict(), f"Replied {note.id}\nThread: {note.thread}")
+    return OK
+
+
+def cmd_close(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    note = posting.close(board, args.thread, sender=args.sender, body=args.note or "")
+    emit(args, note.to_dict(), f"Closed {note.thread} ({note.id}). Tidy will move it to done/.")
+    return OK
+
+
+def cmd_reopen(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    note = posting.reopen(board, args.thread, sender=args.sender, body=args.note or "")
+    emit(args, note.to_dict(), f"Reopened {note.thread} ({note.id}).")
+    return OK
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    threads = board.threads(include_done=args.which == "all")
+    if args.which == "open":
+        threads = [t for t in threads if not t.is_closed]
+    elif args.which == "closed":
+        threads = [t for t in threads if t.is_closed]
+    if args.to:
+        threads = [t for t in threads if t.last and args.to.lower() in t.last.recipients]
+    if args.sender:
+        threads = [t for t in threads if any(n.sender == args.sender.lower() for n in t.notes)]
+    threads.sort(key=lambda t: t.last_activity() or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    lines = []
+    for t in threads:
+        last = t.last
+        who = f"{last.sender} -> {last.fields.get('to', '')}" if last else "empty"
+        lines.append(f"{t.id:<42} {t.state:<6} {ago(t.last_activity()):>9}  {who}  {t.title[:50]}")
+    text = "\n".join(lines) if lines else f"No {args.which} threads."
+    emit(args, [t.to_dict() for t in threads], text)
+    return OK
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    thread = board.get(args.thread)
+    if thread is None:
+        raise Refused(f"no thread '{args.thread}'")
+    parts = [f"Thread {thread.id} ({thread.state}{', in done/' if thread.archived else ''})", ""]
+    for n in thread.notes:
+        when = board.cfg.local(n.created).strftime("%Y-%m-%d %H:%M") if n.created else "?"
+        tag = f" [{n.priority}]" if n.priority == "urgent" else ""
+        parts.append(f"--- {when}  {n.sender} -> {n.fields.get('to', '')}  {n.kind}{tag}  ({n.id})")
+        parts.append(n.body)
+        parts.append("")
+    emit(args, thread.to_dict(with_notes=True), "\n".join(parts).rstrip())
+    return OK
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    from . import status
+    cfg = config.load(args.config)
+    data = status.collect(cfg)
+    emit(args, data, status.describe(data))
+    return OK
+
+
+# ------------------------------------------------------------------ argument parsing
+
+COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", help="print the result as JSON")
+    common.add_argument("--config", help="path to switchboard.config.json (default: next to switchboard.py, "
+                                         "or the SWITCHBOARD_CONFIG environment variable)")
+
+    parser = argparse.ArgumentParser(
+        prog="switchboard.py",
+        description="Switchboard: a file-based message board for you and your AI agents.",
+        epilog="Run 'python switchboard.py <command> --help' for details on one command.")
+    parser.add_argument("--version", action="version", version=f"Switchboard {__version__}")
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+
+    def add(name: str, func: Callable[[argparse.Namespace], int], help_text: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, parents=[common], help=help_text, description=help_text)
+        COMMANDS[name] = func
+        return p
+
+    def body_options(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--body", help="the note text (or use --body-file, or pipe text in)")
+        p.add_argument("--body-file", help="read the note text from this file")
+        p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
+
+    p = add("post", cmd_post, "Start a new thread.")
+    p.add_argument("--from", dest="sender", required=True, help="your name, as in the config")
+    p.add_argument("--to", required=True, action="append", help="who it is for (repeat or comma-separate)")
+    p.add_argument("--kind", default="request", choices=posting.CLI_KINDS)
+    p.add_argument("--title", required=True, help="one line saying what this thread is about")
+    body_options(p)
+
+    p = add("reply", cmd_reply, "Add a note to an open thread.")
+    p.add_argument("thread", help="thread id, like 20261201-ship-ebook")
+    p.add_argument("--from", dest="sender", required=True)
+    p.add_argument("--to", required=True, action="append")
+    p.add_argument("--kind", default="reply", choices=posting.CLI_KINDS)
+    p.add_argument("--in-reply-to", help="id of the note you are answering")
+    body_options(p)
+
+    p = add("close", cmd_close, "Close a thread (owner or lead agent only).")
+    p.add_argument("thread")
+    p.add_argument("--from", dest="sender", required=True)
+    p.add_argument("--note", help="one line on why it's closed")
+
+    p = add("reopen", cmd_reopen, "Reopen a closed thread (owner or lead agent only).")
+    p.add_argument("thread")
+    p.add_argument("--from", dest="sender", required=True)
+    p.add_argument("--note", help="one line on why it's reopened")
+
+    p = add("list", cmd_list, "List threads, newest activity first.")
+    group = p.add_mutually_exclusive_group()
+    for which in ("open", "closed", "all"):
+        group.add_argument(f"--{which}", dest="which", action="store_const", const=which,
+                           help=f"show {which} threads" + (" (default)" if which == "open" else
+                                                           " (including done/)" if which == "all" else ""))
+    p.set_defaults(which="open")
+    p.add_argument("--to", help="only threads whose latest note is to this name")
+    p.add_argument("--from", dest="sender", help="only threads this name posted in")
+
+    p = add("show", cmd_show, "Show a whole thread in order.")
+    p.add_argument("thread")
+
+    add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
+        return OK
+    try:
+        return COMMANDS[args.command](args)
+    except (Refused, notes.NoteError, config.ConfigError, BoardError, FileExistsError) as e:
+        if getattr(args, "json", False):
+            print(json.dumps({"error": str(e)}))
+        else:
+            print(f"Refused: {e}", file=sys.stderr)
+        return REFUSED
