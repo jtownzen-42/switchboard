@@ -152,6 +152,19 @@ and a signature made with the shared key in your local folder. That signed note 
 thing Switchboard treats as your answer; the command line can't write one, and the audit
 flags any note that claims to be one without a valid signature.
 
+To turn the buttons on, set these in Agent Beacon's config (needs Agent Beacon with Switchboard
+support) and restart it:
+
+```json
+"driveInboxPath": "G:\\My Drive\\AgentBeacon\\inbox",
+"boardRoot": "G:\\My Drive\\Switchboard",
+"boardOwner": "alex"
+```
+
+`driveInboxPath` matches Switchboard's `beacon_inbox`, `boardRoot` its `board_path` (so the alert's
+**Open** button can open the note), and `boardOwner` its `owner`. Both apps read the same key file,
+`%LOCALAPPDATA%\Switchboard\beacon.key`, which `setup` creates.
+
 ## Restoring from a backup
 
 Backups never restore over your live board, so a mistake can't make things worse.

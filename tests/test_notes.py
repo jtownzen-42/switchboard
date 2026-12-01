@@ -112,6 +112,18 @@ class SignatureTests(unittest.TestCase):
         del note.fields["signature"]
         self.assertFalse(notes.is_owner_reply(note, self.KEY))
 
+    def test_shared_vector_with_agent_beacon(self):
+        """Agent Beacon's self-test checks the same note, key and signature (SwitchboardReplyWriter.cs).
+        If this changes, Beacon's writeback breaks: change both together."""
+        note = notes.Note({"id": "20261201-231000Z-jason-approval-5d0a", "thread": "20261201-ship-ebook",
+                           "from": "jason", "to": "nyx", "kind": "approval", "priority": "normal",
+                           "created": "2026-12-01T23:10:00.000Z",
+                           "in_reply_to": "20261201-213012Z-nyx-request-a1f3", "source": notes.BEACON_SOURCE},
+                          'Jason pressed "Approve" on Agent Beacon at 5:10 PM on Dec 1.')
+        key = ("0123456789abcdef" * 4).encode("ascii")
+        self.assertEqual(notes.sign(note, key),
+                         "hmac-sha256:b05eac16b6bb59a9fe5ef3a6b78739314350b08f664ffc40ba7cdc20f621a7ed")  # secret-scan: ignore
+
     def test_load_key(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
