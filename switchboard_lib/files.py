@@ -97,19 +97,20 @@ def visible_children(folder: Path) -> Iterator[Path]:
     return iter(sorted(p for p in folder.iterdir() if not is_hidden(p)))
 
 
-def newest_mtime(folder: Path) -> float:
+def newest_mtime(folder: Path, files_only: bool = False) -> float:
     """The latest modification time of the folder or anything in it (0 if empty or missing)."""
     latest = 0.0
     for root, dirs, names in os.walk(folder):
-        for name in dirs + names:
+        for name in names if files_only else dirs + names:
             try:
                 latest = max(latest, os.stat(os.path.join(root, name)).st_mtime)
             except OSError:
                 pass
-    try:
-        latest = max(latest, folder.stat().st_mtime)
-    except OSError:
-        pass
+    if not files_only:
+        try:
+            latest = max(latest, folder.stat().st_mtime)
+        except OSError:
+            pass
     return latest
 
 

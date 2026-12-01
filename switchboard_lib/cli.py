@@ -173,6 +173,19 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return ATTENTION if issues else OK
 
 
+def cmd_tidy(args: argparse.Namespace) -> int:
+    from . import tidy
+    cfg = config.load(args.config)
+    if args.undo:
+        result = tidy.undo(cfg)
+    elif args.apply:
+        result = tidy.apply(cfg)
+    else:
+        result = tidy.TidyResult(applied=False, moves=tidy.plan(cfg))
+    emit(args, result.to_dict(), tidy.describe(result))
+    return OK
+
+
 # ------------------------------------------------------------------ argument parsing
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
@@ -245,6 +258,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("audit", cmd_audit, "Check the board for problems (read-only). Exit code 1 if anything needs you.")
     p.add_argument("--ring", action="store_true", help="ring Agent Beacon (at most once a day) if something needs you")
+
+    p = add("tidy", cmd_tidy, "Move closed threads to done/YYYY-MM/. Shows the plan unless --apply.")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--apply", action="store_true", help="actually move them (and write a ledger)")
+    group.add_argument("--undo", action="store_true", help="put back the moves of the last tidy")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
     return parser
