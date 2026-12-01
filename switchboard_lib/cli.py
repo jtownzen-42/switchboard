@@ -139,6 +139,30 @@ def cmd_status(args: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_bridge(args: argparse.Namespace) -> int:
+    from . import bridge, logs
+    cfg = config.load(args.config)
+    b = bridge.Bridge(cfg)
+    if args.once or args.dry_run:
+        result = b.run_once(dry_run=args.dry_run)
+        lines = [f"{'Would ring' if args.dry_run else 'Rang'} {len(result.rung) + len(result.released)}, "
+                 f"held {len(result.held)} for quiet hours, filed {len(result.filed)} inbox drops, "
+                 f"rejected {len(result.rejected)}."]
+        if result.baselined:
+            lines.append(f"First start: remembered {result.baselined} notes already on the board without ringing.")
+        if result.board_error:
+            lines.append(f"Board problem: {result.board_error}")
+        emit(args, result.to_dict(), "\n".join(lines))
+        return ATTENTION if result.board_error else OK
+    logs.setup(cfg, to_screen=not args.json)
+    try:
+        with bridge.SingleInstance(cfg.local_dir / "bridge.lock"):
+            b.watch()
+    except bridge.AlreadyRunning as e:
+        emit(args, {"already_running": True}, f"Bridge is already running ({e}); exiting.")
+    return OK
+
+
 # ------------------------------------------------------------------ argument parsing
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
@@ -204,6 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("show", cmd_show, "Show a whole thread in order.")
     p.add_argument("thread")
+
+    p = add("bridge", cmd_bridge, "Watch the board and ring Agent Beacon (runs until stopped).")
+    p.add_argument("--once", action="store_true", help="look once and exit")
+    p.add_argument("--dry-run", action="store_true", help="look once and print what would ring; write nothing")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
     return parser

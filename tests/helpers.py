@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import json
 import shutil
 import tempfile
@@ -14,6 +15,7 @@ from switchboard_lib import cli, config, files
 from switchboard_lib.board import TOP_FOLDERS, Board
 
 files._sleep = lambda seconds: None  # retries run instantly in tests
+logging.getLogger("switchboard").addHandler(logging.NullHandler())  # keep test output clean
 
 # 2026-12-01 20:00 UTC is 14:00 in Chicago: outside the default quiet hours (01:00-13:00).
 DAYTIME = datetime(2026, 12, 1, 20, 0, tzinfo=timezone.utc)
