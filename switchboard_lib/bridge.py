@@ -51,6 +51,12 @@ class PassResult:
         return self.__dict__.copy()
 
 
+# Colour per kind for a note to the owner. Kinds not listed (reply, update) stay silent.
+# priority: urgent rings red whatever the kind.
+RING_COLORS = {"request": "yellow", "approval": "yellow", "blocker": "yellow", "reopen": "yellow",
+               "refund": "orange", "sale": "green", "close": "green"}
+
+
 def classify(note: Note, cfg: Config) -> Optional[str]:
     """The colour this note rings, or None to stay silent."""
     if note.sender == cfg.owner or note.fields.get("source") == notes.BEACON_SOURCE:
@@ -59,7 +65,7 @@ def classify(note: Note, cfg: Config) -> Optional[str]:
         return None
     if note.priority == "urgent":
         return "red"
-    return {"blocker": "yellow", "refund": "orange", "sale": "green"}.get(note.kind, "yellow")
+    return RING_COLORS.get(note.kind)
 
 
 def alert_for(note: Note, color: str, cfg: Config) -> dict:

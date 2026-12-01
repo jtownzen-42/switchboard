@@ -73,7 +73,7 @@ def close(board: Board, thread_id: str, *, sender: str, body: str = "", now: Opt
             who.append(f"the thread's author ({author})")
         raise NoteError(f"only {', '.join(who[:-1])} or {who[-1]} can close this thread" if len(who) > 1
                         else f"only {who[0]} can close this thread")
-    to = sorted({n.sender for n in thread.notes if n.sender and n.sender != sender}) or ["all"]
+    to = _participants(thread, sender)
     return _add(board, thread, sender=sender, to=to, kind="close", body=body or "Closed.", now=now)
 
 
@@ -92,8 +92,14 @@ def reopen(board: Board, thread_id: str, *, sender: str, body: str = "", now: Op
         target = board.threads_dir / thread.id
         files.move(thread.folder, target)
         thread = board.load_thread(target)
-    to = sorted({n.sender for n in thread.notes if n.sender and n.sender != sender}) or ["all"]
+    to = _participants(thread, sender)
     return _add(board, thread, sender=sender, to=to, kind="reopen", body=body or "Reopened.", now=now)
+
+
+def _participants(thread: Thread, sender: str) -> List[str]:
+    """Everyone who wrote in or was written to in the thread, except the sender (or 'all')."""
+    names = {n.sender for n in thread.notes} | {r for n in thread.notes for r in n.recipients}
+    return sorted(names - {sender, "all", ""}) or ["all"]
 
 
 def _open_thread(board: Board, thread_id: str) -> Thread:

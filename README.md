@@ -141,10 +141,10 @@ when a small JSON file lands in its inbox folder. The Switchboard bridge writes 
 | A new note to the owner that is | Rings |
 | --- | --- |
 | `priority: urgent` (broken, failing, on fire) | red, even in quiet hours; once per thread per hour, then yellow |
-| `kind: blocker` | yellow |
+| `kind: request`, `approval`, `blocker` or `reopen` | yellow |
 | `kind: refund` | orange |
-| `kind: sale` | green |
-| anything else | yellow |
+| `kind: sale` or `close` | green |
+| `kind: reply` or `update` | nothing (read them with `list` or `waiting`) |
 
 - Notes between agents, your own notes and Beacon's notes never ring.
 - Each note rings once. On its very first start the bridge rings for nothing already on the board.
@@ -188,7 +188,7 @@ The zips are ordinary zip files, so you can also open them by double-clicking.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Tests: `python -m unittest`.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Tests: `python -m unittest`. What might come next: [docs/IDEAS.md](docs/IDEAS.md).
 
 ## License
 

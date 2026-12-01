@@ -59,8 +59,8 @@ class BridgeTests(BoardTestCase):
     def test_colours(self):
         self.start()
         cases = [("request", "normal", "yellow"), ("blocker", "normal", "yellow"), ("refund", "normal", "orange"),
-                 ("sale", "normal", "green"), ("update", "normal", "yellow"), ("blocker", "urgent", "red"),
-                 ("sale", "urgent", "red")]
+                 ("sale", "normal", "green"), ("blocker", "urgent", "red"), ("sale", "urgent", "red"),
+                 ("update", "urgent", "red")]
         for i, (kind, priority, _) in enumerate(cases):
             self.post(kind=kind, priority=priority, title=f"case {i}")
         rung = self.bridge.run_once(DAYTIME).rung
@@ -97,6 +97,18 @@ class BridgeTests(BoardTestCase):
         self.assertEqual(len(self.beacon_files()), 3)
         self.assertEqual(self.bridge.run_once(QUIET + timedelta(hours=11)).released, [])
 
+    def test_reply_and_update_are_silent_close_is_green(self):
+        self.start()
+        note = self.post(title="ship it")
+        self.bridge.run_once(DAYTIME)
+        later = DAYTIME + timedelta(minutes=1)
+        posting.reply(self.board, note.thread, sender="nyx", to=["jason"], kind="update", body="halfway", now=later)
+        posting.reply(self.board, note.thread, sender="nyx", to=["jason"], body="answer", now=later)
+        self.assertEqual(self.bridge.run_once(later).rung, [])
+        posting.close(self.board, note.thread, sender="nyx", now=later + timedelta(minutes=1))
+        rung = self.bridge.run_once(later + timedelta(minutes=1)).rung
+        self.assertEqual([r["color"] for r in rung], ["green"])
+
     def test_close_during_quiet_hours_drops_the_held_yellow(self):
         self.bridge.run_once(QUIET)
         note = self.post(title="needs a yes")
@@ -105,7 +117,8 @@ class BridgeTests(BoardTestCase):
         later = self.bridge.run_once(QUIET + timedelta(hours=10))
         self.assertEqual(later.released, [])
         self.assertEqual(later.dropped, [note.id])
-        self.assertEqual(self.beacon_files(), [])
+        # Only the close itself rings (green); Beacon holds it until quiet hours end.
+        self.assertEqual([(f["color"], "-close-" in f["id"]) for f in self.beacon_files()], [("green", True)])
 
     def test_broken_note_never_rings(self):
         self.start()

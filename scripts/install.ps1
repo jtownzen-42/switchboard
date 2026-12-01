@@ -29,11 +29,13 @@ if (-not $python -or -not $pythonw) {
 & $python -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"
 if ($LASTEXITCODE -ne 0) { throw "Switchboard needs Python 3.9 or newer." }
 
-# Time zone names like America/Chicago need the free tzdata package on Windows.
-& $python -c "import zoneinfo; zoneinfo.ZoneInfo('America/Chicago')" 2>$null
+# Time zone names like America/Chicago need the free tzdata package on Windows (it has no
+# time zone database of its own). Install or update it every time so the configured zone works.
+Write-Output "Installing the free tzdata package (time zone names for Windows)..."
+& $python -m pip install --user --upgrade --quiet --disable-pip-version-check tzdata
+& $python -c "import tzdata" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    Write-Output "Installing the free tzdata package (time zone names for Windows)..."
-    & $python -m pip install --user --quiet tzdata
+    Write-Warning "tzdata could not be installed, so Switchboard will use this PC's clock instead of the configured time zone. Try: $python -m pip install --user tzdata"
 }
 
 & $python $script setup

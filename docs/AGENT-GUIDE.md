@@ -39,6 +39,10 @@ Use `--kind` to say what the note is:
 | `sale` | A sale or a win |
 | `refund` | A refund happened or is needed |
 
+Only a `request`, `blocker`, `refund`, `sale` or a close rings the owner's alarm. A `reply` or
+`update` to the owner waits quietly in their `waiting` list, so if you need their yes or their
+help, post a `request` or `blocker`, not an update.
+
 Add `--priority urgent` only when something is broken, failing or costing money right now. It
 rings the owner's alarm even at night (once per thread per hour; more urgent notes in the same
 thread that hour ring as normal). Otherwise leave the priority alone.
