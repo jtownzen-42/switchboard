@@ -44,10 +44,10 @@ def ago(when: Optional[datetime], now: Optional[datetime] = None) -> str:
 def read_body(args: argparse.Namespace) -> str:
     if getattr(args, "body", None):
         return args.body
+    if getattr(args, "body_file", None) == "-":
+        return sys.stdin.read()  # only when asked: an agent's shell may have a stdin that never ends
     if getattr(args, "body_file", None):
         return Path(args.body_file).read_text(encoding="utf-8-sig")
-    if not sys.stdin.isatty():
-        return sys.stdin.read()
     return ""
 
 
@@ -72,7 +72,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
     board = open_board(args)
     body = read_body(args)
     if not body.strip():
-        raise Refused("the reply needs a body (--body, --body-file, or piped text)")
+        raise Refused("the reply needs a body (--body, or --body-file)")
     note = posting.reply(board, args.thread, sender=args.sender, to=args.to, kind=args.kind, body=body,
                          priority=args.priority, in_reply_to=args.in_reply_to or "")
     emit(args, note.to_dict(), f"Replied {note.id}\nThread: {note.thread}")
@@ -168,6 +168,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
     cfg = config.load(args.config)
     issues = audit.run(cfg)
     rang = audit.ring_if_needed(cfg, issues) if args.ring else False
+    if not args.ring:
+        audit.record(cfg, issues)
     data = {"summary": audit.summary(issues), "issues": [i.to_dict() for i in issues], "rang": rang}
     emit(args, data, audit.report(issues) + ("\n\nRang Agent Beacon." if rang else ""))
     return ATTENTION if issues else OK
@@ -236,6 +238,21 @@ def cmd_daily(args: argparse.Namespace) -> int:
     return ATTENTION if result.error else OK
 
 
+def cmd_setup(args: argparse.Namespace) -> int:
+    from . import setup
+    path = config.find_config(args.config)
+    if not path.is_file():
+        setup.copy_example(path)
+        emit(args, {"created_config": str(path), "next": "edit it, then run setup again"},
+             f"Created {path} from the example.\nOpen it, set your board path, your name and your agents, "
+             "then run: python switchboard.py setup")
+        return ATTENTION
+    cfg = config.load(args.config)
+    steps = setup.run(cfg)
+    emit(args, {"steps": steps}, "\n".join(steps))
+    return OK
+
+
 # ------------------------------------------------------------------ argument parsing
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
@@ -260,8 +277,8 @@ def build_parser() -> argparse.ArgumentParser:
         return p
 
     def body_options(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--body", help="the note text (or use --body-file, or pipe text in)")
-        p.add_argument("--body-file", help="read the note text from this file")
+        p.add_argument("--body", help="the note text (Markdown)")
+        p.add_argument("--body-file", help="read the note text from this file, or '-' to read piped text")
         p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
 
     p = add("post", cmd_post, "Start a new thread.")
@@ -301,6 +318,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("show", cmd_show, "Show a whole thread in order.")
     p.add_argument("thread")
+
+    add("setup", cmd_setup, "First-time setup: config, board folders, local folder, Beacon key, docs. Safe to re-run.")
 
     p = add("bridge", cmd_bridge, "Watch the board and ring Agent Beacon (runs until stopped).")
     p.add_argument("--once", action="store_true", help="look once and exit")

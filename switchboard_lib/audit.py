@@ -156,6 +156,15 @@ def report(issues: List[Issue]) -> str:
     return "\n".join(lines)
 
 
+def record(cfg: Config, issues: List[Issue], now: Optional[datetime] = None) -> None:
+    """Notes when the audit last ran (shown by `status`) without ringing."""
+    now = now or datetime.now(timezone.utc)
+    path = cfg.local_dir / "audit_state.json"
+    st = state.load(path, {})
+    st.update(last_run=notes.iso(now), issues=len(issues))
+    state.save(path, st)
+
+
 def ring_if_needed(cfg: Config, issues: List[Issue], now: Optional[datetime] = None) -> bool:
     """Rings yellow at most once per local day when there are issues. Returns True if it rang."""
     now = now or datetime.now(timezone.utc)

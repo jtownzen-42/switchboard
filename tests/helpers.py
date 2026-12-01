@@ -60,7 +60,6 @@ class BoardTestCase(unittest.TestCase):
         import sys
         old_stdin = sys.stdin
         sys.stdin = io.StringIO(stdin)
-        sys.stdin.isatty = lambda: not stdin  # type: ignore[attr-defined]
         try:
             with redirect_stdout(out), redirect_stderr(err):
                 code = cli.main(list(argv) + ["--config", str(self.config_path)])

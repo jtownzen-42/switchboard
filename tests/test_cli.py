@@ -87,7 +87,7 @@ class PostAndReplyTests(BoardTestCase):
         self.assertEqual(code, 2)
 
     def test_body_from_stdin(self):
-        code, out, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "Piped", "--json",
+        code, out, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "Piped", "--json", "--body-file", "-",
                                       stdin="Text from a pipe.")
         self.assertEqual(code, 0, err)
         self.assertIn("Text from a pipe.", out)
