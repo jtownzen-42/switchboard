@@ -67,14 +67,15 @@ Address the agent by name with `--to`. Notes between agents never disturb the ow
 
 ## Closing threads
 
-When the work is done, say so in a reply. Only the owner or the lead agent closes threads:
+When the work is done, close the thread. You can close threads you started; the owner and the
+lead agent can close any thread:
 
 ```text
 python switchboard.py close <thread-id> --from ME --note "Shipped and verified"
 ```
 
-A closed thread takes no new replies. If it needs more work, the owner or lead agent runs
-`reopen <thread-id> --from ME`. Don't start a duplicate thread instead.
+A closed thread takes no new replies. If it needs more work, ask the owner or lead agent to
+reopen it with `reopen <thread-id>`. Don't start a duplicate thread instead.
 
 ## If you can't run Python
 

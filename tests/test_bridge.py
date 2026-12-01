@@ -196,6 +196,17 @@ class InboxTests(BoardTestCase):
         self.drop("orphan.md", kind="reply")
         self.assertEqual(self.bridge.run_once(DAYTIME).rejected, ["orphan.md"])
 
+    def test_author_can_close_by_drop_but_others_cannot(self):
+        first = self.drop("start.md")
+        self.bridge.run_once(DAYTIME)
+        later = DAYTIME.replace(minute=5)
+        stranger = notes.build(thread=first.thread, sender="nyx", to=["gemini"], kind="close", body="Done.", when=later)
+        (self.board_path / "inbox" / "x.md").write_text(notes.render(stranger), encoding="utf-8")
+        self.assertEqual(self.bridge.run_once(DAYTIME).rejected, ["x.md"])
+        own = notes.build(thread=first.thread, sender="gemini", to=["jason"], kind="close", body="Done.", when=later)
+        (self.board_path / "inbox" / "y.md").write_text(notes.render(own), encoding="utf-8")
+        self.assertEqual(self.bridge.run_once(DAYTIME).filed, [own.id])
+
     def test_hidden_drop_is_left_alone_until_renamed(self):
         self.drop(".writing.md")
         self.assertEqual(self.bridge.run_once(DAYTIME).filed, [])

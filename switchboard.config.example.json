@@ -22,5 +22,6 @@
     "atlas": 24
   },
   "tidy_min_age_minutes": 30,
-  "bridge_interval_seconds": 30
+  "bridge_interval_seconds": 30,
+  "author_can_close": true
 }

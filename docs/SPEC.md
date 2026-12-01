@@ -67,7 +67,7 @@ the body is empty, or the body is over 20 KB.
 | `sale` | A sale or win | anyone |
 | `refund` | A refund happened or is needed | anyone |
 | `approval` | The owner pressed Approve on Agent Beacon | Agent Beacon only |
-| `close` | The thread is finished | owner or lead agent (`switchboard.py close`) |
+| `close` | The thread is finished | owner, lead agent, or the thread's author (`switchboard.py close`) |
 | `reopen` | A closed thread needs more work | owner or lead agent (`switchboard.py reopen`) |
 
 Use `priority: urgent` for anything broken, failing or on fire. It is the only thing that rings
@@ -170,5 +170,5 @@ and rename it when done, so the bridge never reads half a file. Within a minute 
   for a new thread, or
 - moves it to `inbox/rejected/` with `<name>.err.txt` beside it listing every problem.
 
-A drop can't be an `approval` or carry `source`, and only the owner or lead agent can drop a
-`close` or `reopen`.
+A drop can't be an `approval` or carry `source`. The same close and reopen rules apply as on
+the command line.

@@ -55,9 +55,9 @@ class PostAndReplyTests(BoardTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(reply["in_reply_to"], first["id"])
 
-        code, out, err = self.run_cli("close", thread, "--from", "nyx")
+        code, out, err = self.run_cli("close", thread, "--from", "claude")
         self.assertEqual(code, 2)
-        self.assertIn("only jason or martha", err)
+        self.assertIn("only jason, martha or the thread's author (nyx)", err)
 
         code, closed = self.run_json("close", thread, "--from", "martha", "--note", "Shipped.")
         self.assertEqual(code, 0)
@@ -71,6 +71,20 @@ class PostAndReplyTests(BoardTestCase):
         self.assertEqual(code, 0)
         code, _ = self.run_json("reply", thread, "--from", "claude", "--to", "nyx", "--body", "Back on it.")
         self.assertEqual(code, 0)
+
+    def test_author_can_close_own_thread_but_not_reopen(self):
+        _, first = self.post()
+        code, _ = self.run_json("close", first["thread"], "--from", "nyx")
+        self.assertEqual(code, 0)
+        code, out, err = self.run_cli("reopen", first["thread"], "--from", "nyx")
+        self.assertEqual(code, 2)
+
+    def test_author_close_can_be_turned_off(self):
+        self.write_config(author_can_close=False)
+        _, first = self.post()
+        code, out, err = self.run_cli("close", first["thread"], "--from", "nyx")
+        self.assertEqual(code, 2)
+        self.assertIn("only jason or martha", err)
 
     def test_reply_needs_body_and_real_thread(self):
         _, first = self.post()

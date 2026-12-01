@@ -40,6 +40,7 @@ class Config:
     stale_days: float = 7
     expected_heartbeat_hours: Dict[str, float] = field(default_factory=dict)
     tidy_min_age_minutes: float = 30
+    author_can_close: bool = True
     bridge_interval_seconds: float = 30
     source_file: Optional[Path] = None
 
@@ -54,8 +55,12 @@ class Config:
     def known_names(self) -> List[str]:
         return [self.owner] + [a for a in self.agents if a != self.owner]
 
-    def can_close(self, name: str) -> bool:
-        return name == self.owner or (bool(self.lead_agent) and name == self.lead_agent)
+    def can_close(self, name: str, author: str = "") -> bool:
+        """Owner and lead agent may close any thread; the thread's author may close their own
+        (unless author_can_close is false). Reopening is for the owner and lead agent only."""
+        if name == self.owner or (bool(self.lead_agent) and name == self.lead_agent):
+            return True
+        return self.author_can_close and bool(author) and name == author
 
     # -- time
 
@@ -199,6 +204,7 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
         stale_days=number("stale_days", 7),
         expected_heartbeat_hours=heartbeat,
         tidy_min_age_minutes=number("tidy_min_age_minutes", 30),
+        author_can_close=bool(raw.get("author_can_close", True)),
         bridge_interval_seconds=max(5.0, number("bridge_interval_seconds", 30)),
         source_file=source,
     )

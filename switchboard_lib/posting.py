@@ -65,10 +65,14 @@ def reply(board: Board, thread_id: str, *, sender: str, to: List[str], kind: str
 
 def close(board: Board, thread_id: str, *, sender: str, body: str = "", now: Optional[datetime] = None) -> Note:
     sender = sender.lower()
-    if not board.cfg.can_close(sender):
-        raise NoteError(f"only {board.cfg.owner}" + (f" or {board.cfg.lead_agent}" if board.cfg.lead_agent else "")
-                        + " can close a thread")
     thread = _open_thread(board, thread_id)
+    author = thread.first.sender if thread.first else ""
+    if not board.cfg.can_close(sender, author):
+        who = [board.cfg.owner] + ([board.cfg.lead_agent] if board.cfg.lead_agent else [])
+        if board.cfg.author_can_close and author:
+            who.append(f"the thread's author ({author})")
+        raise NoteError(f"only {', '.join(who[:-1])} or {who[-1]} can close this thread" if len(who) > 1
+                        else f"only {who[0]} can close this thread")
     to = sorted({n.sender for n in thread.notes if n.sender and n.sender != sender}) or ["all"]
     return _add(board, thread, sender=sender, to=to, kind="close", body=body or "Closed.", now=now)
 
@@ -125,12 +129,13 @@ def file_drop(board: Board, path: Path) -> Note:
     problems = notes.check(note, board.cfg.known_names())
     if notes.claims_beacon(note):
         problems.append("only Agent Beacon writes approvals or 'source: agent-beacon-tray' notes")
+    thread = board.get(note.thread) if notes.valid_thread_id(note.thread) else None
     if note.kind in ("close", "reopen"):
-        if not board.cfg.can_close(note.sender):
-            problems.append(f"'{note.sender}' may not {note.kind} threads")
+        author = thread.first.sender if thread and thread.first and note.kind == "close" else ""
+        if not board.cfg.can_close(note.sender, author):
+            problems.append(f"'{note.sender}' may not {note.kind} this thread")
     if problems:
         raise NoteError("; ".join(problems))
-    thread = board.get(note.thread)
     if thread is None:
         if note.kind != "request":
             raise NoteError(f"thread '{note.thread}' does not exist (only a request can start one)")

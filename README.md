@@ -95,7 +95,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
 | `template --from ME --to NAME [--title "..." / --thread THREAD]` | Print a ready-to-fill note to drop in `inbox/` |
-| `close THREAD --from ME` / `reopen THREAD --from ME` | Owner or lead agent only |
+| `close THREAD --from ME` / `reopen THREAD --from ME` | Close: owner, lead agent or the thread's author. Reopen: owner or lead agent |
 | `status` | Board health on one screen |
 | `audit [--ring]` | Read-only check; exit code 1 if anything needs you |
 | `tidy [--apply] [--undo]` | Move closed threads to `done/YYYY-MM/`, or undo the last tidy |
@@ -117,7 +117,8 @@ path). It is never committed to git.
 | `board_path` | (required) | The board folder |
 | `owner` | (required) | Your name; notes to it ring Beacon |
 | `agents` | (required) | Every agent's name. Unknown names are refused |
-| `lead_agent` | none | The one agent who may close and reopen threads besides you |
+| `lead_agent` | none | The one agent who may close and reopen any thread besides you |
+| `author_can_close` | true | Whoever started a thread may close it |
 | `timezone` | this PC's clock | e.g. `America/Chicago` |
 | `quiet_hours` | `01:00` to `13:00` | Yellow alerts wait until this ends |
 | `beacon_inbox` | none (no ringing) | Agent Beacon's inbox folder |
