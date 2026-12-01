@@ -4,6 +4,7 @@
     <board>/threads/<thread-id>/   open threads, and closed ones waiting for tidy
     <board>/done/YYYY-MM/<id>/     threads tidy has moved
     <board>/backups/  <board>/docs/
+    <board>/heartbeats/<agent>.txt   each agent's latest check-in
 """
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ from . import files, notes
 from .config import Config
 
 TOP_FOLDERS = ("inbox", "threads", "done", "backups", "docs")
+# Created by setup but not required to read the board (older boards don't have it yet).
+EXTRA_FOLDERS = ("heartbeats",)
 
 
 class BoardError(Exception):
@@ -120,6 +123,10 @@ class Board:
     @property
     def done_dir(self) -> Path:
         return self.root / "done"
+
+    @property
+    def heartbeats_dir(self) -> Path:
+        return self.root / "heartbeats"
 
     @property
     def ledger_dir(self) -> Path:

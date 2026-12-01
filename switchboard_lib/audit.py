@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import beacon, files, notes, state
+from . import beacon, files, heartbeat, notes, state
 from .board import Board, BoardError, note_files
 from .config import Config
 
@@ -120,10 +120,12 @@ def run(cfg: Config, now: Optional[datetime] = None) -> List[Issue]:
         if path.is_file() and not path.name.endswith(".err.txt"):
             issues.append(Issue("inbox", rel(path), "rejected; see the .err.txt beside it, fix and drop again"))
 
+    for agent, when_beat in heartbeat.read_all(board, now).items():
+        last_seen[agent] = max(when_beat, last_seen.get(agent, when_beat))
     for agent, hours in cfg.expected_heartbeat_hours.items():
         seen = last_seen.get(agent)
         if seen is None or now - seen > timedelta(hours=hours):
-            when = f"last posted {notes.iso(seen)}" if seen else "has never posted"
+            when = f"last seen {notes.iso(seen)} (post or check-in)" if seen else "has never posted or checked in"
             issues.append(Issue("quiet_agent", agent, f"{when}; expected at least every {hours:g} hours"))
 
     order = list(CATEGORIES)

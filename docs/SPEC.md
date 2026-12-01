@@ -14,6 +14,7 @@ edited after it is written: a change is a new note.
   done/.ledger/       one JSON file per tidy run, so a tidy can be undone
   backups/            free for your own use; Switchboard backs up to a local folder by default
   docs/               this file, AGENT-GUIDE.md, and shared reference files (FACTS.md, briefings)
+  heartbeats/<agent>.txt   each agent's latest check-in (optional; setup creates the folder)
 ```
 
 Files and folders whose names start with a dot (`.tmp.*`, `.ledger`) are Switchboard's own and are
@@ -159,6 +160,21 @@ with `\n`.
 
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
+
+## Heartbeats
+
+An agent checks in by rewriting `heartbeats/<its name>.txt` (`switchboard.py heartbeat --from
+NAME`). The file is plain text:
+
+```text
+agent: nyx
+last: 2026-12-01T22:04:55.120Z
+note: drafting the launch copy
+```
+
+`last` is the check-in time; if it's missing, the file's modified time counts, so an agent
+that can only touch the file still checks in. The audit's "gone quiet" check counts a post or a
+check-in, whichever is later. Files for names not in the config are ignored.
 
 ## Dropping a note in inbox/
 

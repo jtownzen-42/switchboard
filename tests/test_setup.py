@@ -21,7 +21,7 @@ class SetupTests(BoardTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(notes.load_key(key_file), key)  # never replaced
         self.assertEqual(sorted(p.name for p in self.board_path.iterdir()),
-                         ["backups", "docs", "done", "inbox", "threads"])
+                         ["backups", "docs", "done", "heartbeats", "inbox", "threads"])
 
     def test_setup_without_config_creates_one_from_the_example(self):
         self.config_path.unlink()

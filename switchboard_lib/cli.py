@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import __version__, config, forms, notes, posting
+from . import __version__, config, forms, heartbeat, notes, posting
 from .board import Board, BoardError
 
 OK, ATTENTION, REFUSED = 0, 1, 2
@@ -171,6 +171,30 @@ def cmd_template(args: argparse.Namespace) -> int:
     emit(args, {"file_name": name, "text": text},
          f"Save as inbox/{name} (write it as .{name} first, then rename):\n\n{text}")
     return OK
+
+
+def cmd_heartbeat(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    path = heartbeat.beat(board, args.sender, args.note or "")
+    emit(args, {"agent": args.sender.lower(), "file": str(path)}, f"Checked in: {path}")
+    return OK
+
+
+def cmd_alive(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    now = datetime.now(timezone.utc)
+    rows = heartbeat.activity(board, now)
+    lines, data = [], []
+    for agent, row in rows.items():
+        hours = board.cfg.expected_heartbeat_hours.get(agent)
+        quiet = bool(hours) and (row["last_seen"] is None or (now - row["last_seen"]).total_seconds() > hours * 3600)
+        lines.append(f"  {agent:<10} seen {ago(row['last_seen'], now):>9}   post {ago(row['last_post'], now):>9}   "
+                     f"check-in {ago(row['last_checkin'], now):>9}{'   QUIET' if quiet else ''}"
+                     + (f"   ({row['note'][:50]})" if row["note"] else ""))
+        data.append({"agent": agent, "quiet": quiet, "note": row["note"],
+                     **{k: notes.iso(row[k]) if row[k] else "" for k in ("last_seen", "last_post", "last_checkin")}})
+    emit(args, data, "Agents (? = never):\n" + "\n".join(lines))
+    return ATTENTION if any(d["quiet"] for d in data) else OK
 
 
 def cmd_forms(args: argparse.Namespace) -> int:
@@ -403,6 +427,12 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--title", help="title for a new thread")
     p.add_argument("--form", choices=list(forms.FORMS), help="lay the body out as a thread template (see: forms)")
     p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
+
+    p = add("heartbeat", cmd_heartbeat, "Check in: rewrite heartbeats/<you>.txt so the owner sees you're alive.")
+    p.add_argument("--from", dest="sender", required=True)
+    p.add_argument("--note", help="one line on what you're doing")
+
+    add("alive", cmd_alive, "Each agent's last post and last check-in. Exit code 1 if one expected is quiet.")
 
     add("forms", cmd_forms, "List the thread templates for post --form and template --form.")
 

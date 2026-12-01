@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List
 
 from . import files
-from .board import TOP_FOLDERS, BoardError
+from .board import EXTRA_FOLDERS, TOP_FOLDERS, BoardError
 from .config import REPO_DIR, Config
 
 DOCS = ("SPEC.md", "AGENT-GUIDE.md")
@@ -25,7 +25,7 @@ def run(cfg: Config) -> List[str]:
         raise BoardError(f"Board folder {board} does not exist. Create it (or start Google Drive "
                                 "for desktop), then run setup again.")
     made = []
-    for name in TOP_FOLDERS:
+    for name in TOP_FOLDERS + EXTRA_FOLDERS:
         if not (board / name).is_dir():
             (board / name).mkdir()
             made.append(name)
