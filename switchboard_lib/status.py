@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from . import state
+from . import files, state
 from .board import Board, BoardError
 from .config import Config
 
@@ -36,6 +36,9 @@ def collect(cfg: Config, now: Optional[datetime] = None) -> dict:
         data["readable"] = False
         data["error"] = str(e)
 
+    data["board_writable"] = data["readable"] and can_write(cfg.board_path / "threads")
+    data["beacon_inbox_writable"] = bool(cfg.beacon_inbox) and can_write(cfg.beacon_inbox)
+
     bridge = state.load(cfg.local_dir / "bridge_state.json", {})
     data["bridge_last_pass"] = bridge.get("last_pass", "")
     data["held_yellow"] = len(bridge.get("held", []))
@@ -47,8 +50,19 @@ def collect(cfg: Config, now: Optional[datetime] = None) -> dict:
     return data
 
 
+def can_write(folder) -> bool:
+    """Writes and removes a tiny hidden probe file (ignored by everything else) to prove the folder takes writes."""
+    try:
+        probe = files.write_atomic(folder / f"{files.TEMP_PREFIX}status-probe", "ok", overwrite=True)
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def describe(d: dict) -> str:
-    lines = [f"Board:        {d['board']}" + ("" if d["readable"] else f"  (NOT READABLE: {d.get('error', '')})")]
+    lines = [f"Board:        {d['board']}" + ("" if d["readable"] else f"  (NOT READABLE: {d.get('error', '')})")
+             + ("" if not d["readable"] or d["board_writable"] else "  (NOT WRITABLE: agents can't post)")]
     if d["readable"]:
         lines.append(f"Threads:      {d['open']} open, {d['closed_waiting_for_tidy']} closed waiting for tidy, "
                      f"{d['done']} in done/, {d['inbox_waiting']} waiting in inbox/")
@@ -57,7 +71,8 @@ def describe(d: dict) -> str:
         f"Agents:       {', '.join(d['agents'])}",
         f"Time zone:    {d['timezone']}",
         f"Quiet hours:  {d['quiet_hours']}" + (" (now: yes, yellow is held)" if d["quiet_now"] else " (now: no)"),
-        f"Beacon inbox: {d['beacon_inbox'] or 'not set, so nothing rings'}",
+        f"Beacon inbox: {d['beacon_inbox'] or 'not set, so nothing rings'}"
+        + ("" if not d["beacon_inbox"] or d["beacon_inbox_writable"] else "  (NOT WRITABLE: nothing can ring)"),
         f"Beacon key:   {'present' if d['beacon_key'] else 'missing (run setup); owner approvals cannot be verified'}",
         f"Bridge:       {('last looked ' + d['bridge_last_pass']) if d['bridge_last_pass'] else 'has not run yet'}"
         + (f", {d['held_yellow']} yellow held for quiet hours" if d["held_yellow"] else ""),

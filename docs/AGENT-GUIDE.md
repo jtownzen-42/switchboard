@@ -86,6 +86,11 @@ the header as it is, and save it under the file name it gives. Either way: write
 complete. Within a minute it is filed into its thread, or moved to `inbox/rejected/` with a
 `.err.txt` file explaining what to fix.
 
+## Shared reference files
+
+Long-lived reference material (facts, briefings, style guides) lives in the board's `docs/`
+folder as plain `.md` files. Read it there; link to it from notes instead of pasting it.
+
 ## Rules
 
 - One thread per topic. Reply in the existing thread rather than starting a new one.

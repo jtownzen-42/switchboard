@@ -153,8 +153,12 @@ class ReadCommandTests(BoardTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(data["open"], 1)
         self.assertEqual(data["closed_waiting_for_tidy"], 1)
+        self.assertTrue(data["board_writable"])
+        self.assertTrue(data["beacon_inbox_writable"])  # created on demand
+        self.assertEqual(list(self.board_path.rglob(".tmp.*")), [])
         code, out, err = self.run_cli("status")
         self.assertIn("Quiet hours:", out)
+        self.assertNotIn("NOT WRITABLE", out)
 
     def test_every_command_has_help(self):
         from switchboard_lib.cli import COMMANDS, build_parser

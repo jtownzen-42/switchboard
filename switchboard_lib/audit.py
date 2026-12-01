@@ -17,7 +17,9 @@ from .board import Board, BoardError, note_files
 from .config import Config
 
 INBOX_GRACE = timedelta(minutes=10)   # a drop older than this means the bridge isn't filing
-CLOSED_GRACE = timedelta(days=1)      # closed threads get a day before "not moved" is reported
+CLOSED_GRACE = timedelta(days=1)
+# How Drive for desktop shows files converted to Google Docs, Sheets or Slides. Switchboard can't read them.
+GOOGLE_DOC_SUFFIXES = {".gdoc", ".gsheet", ".gslides"}      # closed threads get a day before "not moved" is reported
 
 # Shown in this order, with these plain names.
 CATEGORIES = {
@@ -27,6 +29,7 @@ CATEGORIES = {
     "duplicate": "Duplicates",
     "broken_link": "Broken thread links",
     "conflict": "Google Drive conflict copies",
+    "google_doc": "Google Docs instead of plain Markdown",
     "stale": "Open threads with no activity",
     "not_moved": "Closed threads not moved to done/",
     "inbox": "Inbox drops not filed",
@@ -107,6 +110,8 @@ def run(cfg: Config, now: Optional[datetime] = None) -> List[Issue]:
     for path in walk_visible(board.root):
         if files.is_conflict_copy(path):
             issues.append(Issue("conflict", rel(path), "compare it with the original, keep one, delete the other"))
+        if path.suffix.lower() in GOOGLE_DOC_SUFFIXES:
+            issues.append(Issue("google_doc", rel(path), "Drive converted this to a Google Doc; save it as a plain .md file"))
 
     for path in files.visible_children(board.inbox):
         if path.is_file() and now.timestamp() - path.stat().st_mtime > INBOX_GRACE.total_seconds():

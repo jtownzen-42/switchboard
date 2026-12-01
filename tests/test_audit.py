@@ -67,6 +67,13 @@ class AuditTests(BoardTestCase):
         conflicts = [i.where for i in audit.run(self.cfg, DAYTIME) if i.category == "conflict"]
         self.assertEqual(len(conflicts), 2)
 
+    def test_google_docs_are_flagged(self):
+        self.post(sender="martha")
+        (self.board_path / "inbox" / "note.gdoc").write_text("{}")
+        (self.board_path / "docs" / "FACTS.gsheet").write_text("{}")
+        flagged = sorted(i.where for i in audit.run(self.cfg, DAYTIME) if i.category == "google_doc")
+        self.assertEqual(flagged, ["docs/FACTS.gsheet", "inbox/note.gdoc"])
+
     def test_unsigned_owner_claim(self):
         note = self.post(sender="martha")
         fake = notes.build(thread=note.thread, sender="jason", to=["martha"], kind="approval", body="yes",

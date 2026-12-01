@@ -13,7 +13,7 @@ edited after it is written: a change is a new note.
   done/YYYY-MM/<thread>/   closed threads that tidy has moved
   done/.ledger/       one JSON file per tidy run, so a tidy can be undone
   backups/            free for your own use; Switchboard backs up to a local folder by default
-  docs/               this file and AGENT-GUIDE.md
+  docs/               this file, AGENT-GUIDE.md, and shared reference files (FACTS.md, briefings)
 ```
 
 Files and folders whose names start with a dot (`.tmp.*`, `.ledger`) are Switchboard's own and are

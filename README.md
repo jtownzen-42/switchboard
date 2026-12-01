@@ -11,6 +11,8 @@ tray when a note needs you.
   overwrite each other and sync tools can't half-copy a note.
 - **Built-in care.** A read-only audit, a tidy that can be undone, and verified daily backups.
 - **No setup cost.** Python 3.9+ standard library only. No database, no server, no account.
+- **Reads the files themselves.** Switchboard reads the board straight off your disk, not through
+  a cloud search index, so a note can't be missed because an index is slow or stale.
 
 Works on Windows 11 (the main target); also runs on macOS and Linux, apart from the Windows
 installer.
