@@ -322,6 +322,97 @@ class LockTests(BoardTestCase):
         self.assertIn("NOT RUNNING", status.describe(data))
 
 
+class DueTests(BoardTestCase):
+    """Notes with a due time ring the owner when that time comes."""
+
+    def setUp(self):
+        super().setUp()
+        self.bridge = Bridge(self.cfg)
+        self.bridge.settle_seconds = 0
+        self.bridge.run_once(DAYTIME - timedelta(hours=1))  # first start
+
+    def remind(self, due, to=("jason",), kind="update", title="PT at 11"):
+        return posting.post(self.board, sender="nyx", to=list(to), kind=kind, title=title,
+                            body="Leave by 10.", due=due, now=DAYTIME - timedelta(minutes=30))
+
+    def test_rings_once_when_due_not_before(self):
+        note = self.remind(DAYTIME + timedelta(minutes=10))
+        self.assertEqual(self.bridge.run_once(DAYTIME).rung, [])  # an update is silent on arrival
+        self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(minutes=9)).due, [])
+        rang = self.bridge.run_once(DAYTIME + timedelta(minutes=10)).due
+        self.assertEqual([(a["id"], a["color"]) for a in rang], [(f"sb-due-{note.id}", "yellow")])
+        self.assertIn("Due now: PT at 11", rang[0]["message"])
+        self.assertNotIn("choices", rang[0])
+        self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(minutes=20)).due, [])
+
+    def test_in_quiet_hours_it_rings_through_as_red(self):
+        self.remind(QUIET + timedelta(days=1))
+        self.bridge.run_once(DAYTIME)
+        rang = self.bridge.run_once(QUIET + timedelta(days=1, minutes=1)).due
+        self.assertEqual([a["color"] for a in rang], ["red"])
+
+    def test_quiet_hours_can_hold_it_instead(self):
+        self.write_config(due_rings_in_quiet_hours=False)
+        self.bridge = Bridge(self.cfg)
+        self.bridge.settle_seconds = 0
+        self.remind(QUIET + timedelta(days=1))
+        self.bridge.run_once(DAYTIME)
+        quiet = self.bridge.run_once(QUIET + timedelta(days=1, minutes=1))
+        self.assertEqual(quiet.due, [])
+        self.assertEqual(len(quiet.held), 1)
+        later = self.bridge.run_once(DAYTIME + timedelta(days=1))
+        self.assertEqual([a["color"] for a in later.released], ["yellow"])
+
+    def test_closed_thread_or_other_recipient_does_not_ring(self):
+        closed = self.remind(DAYTIME + timedelta(minutes=5), title="closed one")
+        self.remind(DAYTIME + timedelta(minutes=5), to=("martha",), title="for martha")
+        self.bridge.run_once(DAYTIME)
+        posting.close(self.board, closed.thread, sender="jason", now=DAYTIME + timedelta(minutes=1))
+        self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(minutes=6)).due, [])
+
+    def test_to_all_rings_the_owner(self):
+        self.remind(DAYTIME + timedelta(minutes=5), to=("all",))
+        self.bridge.run_once(DAYTIME)
+        self.assertEqual(len(self.bridge.run_once(DAYTIME + timedelta(minutes=5)).due), 1)
+
+    def test_long_missed_due_time_is_skipped(self):
+        self.remind(DAYTIME + timedelta(minutes=5))
+        self.bridge.run_once(DAYTIME)
+        self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(days=1)).due, [])
+
+    def test_due_times_survive_a_fresh_start(self):
+        note = self.remind(DAYTIME + timedelta(hours=2))
+        (self.local_dir / "bridge_state.json").unlink()
+        fresh = Bridge(self.cfg)
+        fresh.settle_seconds = 0
+        fresh.run_once(DAYTIME)  # first start: remembers the due time while baselining
+        rang = fresh.run_once(DAYTIME + timedelta(hours=2)).due
+        self.assertEqual([a["id"] for a in rang], [f"sb-due-{note.id}"])
+
+    def test_list_and_digest_show_what_is_coming(self):
+        from switchboard_lib import digest
+        self.remind(DAYTIME + timedelta(hours=3), title="SNAP call")
+        page = digest.render(self.cfg, digest.build(self.cfg, DAYTIME))
+        self.assertIn("## Due in the next day (1)", page)
+        self.assertIn("5:00 PM: SNAP call", page)
+
+    def test_bad_due_value_is_refused(self):
+        note = notes.build(thread="20261201-x", sender="nyx", to=["jason"], kind="update", body="# x",
+                           when=DAYTIME)
+        note.fields["due"] = "friday morning"
+        self.assertTrue(any("due" in p for p in notes.check(note, self.cfg.known_names(), "20261201-x")))
+
+    def test_cli_due_on_board_clock(self):
+        code, data = self.run_json("post", "--from", "nyx", "--to", "jason", "--kind", "update",
+                                   "--title", "SNAP call", "--due", "2099-12-04 12:30 PM")
+        self.assertEqual(code, 0)
+        self.assertEqual(data["due"], "2099-12-04T18:30:00Z")
+        code, out, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x", "--due", "friday")
+        self.assertNotEqual(code, 0)
+        code, out, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x", "--due", "2020-01-01 08:00")
+        self.assertIn("already past", out + err)
+
+
 class GuideTemplateTests(BoardTestCase):
     def test_agent_guide_fill_in_template_is_accepted(self):
         import re

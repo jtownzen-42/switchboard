@@ -36,7 +36,7 @@ def _recipients(to: List[str]) -> List[str]:
 
 
 def post(board: Board, *, sender: str, to: List[str], kind: str, title: str, body: str = "",
-         priority: str = "normal", now: Optional[datetime] = None) -> Note:
+         priority: str = "normal", due: Optional[datetime] = None, now: Optional[datetime] = None) -> Note:
     """Starts a new thread. The title becomes the first line of the first note."""
     now = _now(now)
     if kind not in CLI_KINDS:
@@ -47,20 +47,21 @@ def post(board: Board, *, sender: str, to: List[str], kind: str, title: str, bod
     text = f"# {title}\n\n{body.strip()}" if body.strip() else f"# {title}"
     thread_id = board.new_thread_id(title, now)
     note = notes.build(thread=thread_id, sender=sender.lower(), to=_recipients(to), kind=kind,
-                       body=text, when=now, priority=priority)
+                       body=text, when=now, priority=priority, due=due)
     _check_or_raise(board, note, thread_id)
     board.write_note(note, board.threads_dir / thread_id)
     return note
 
 
 def reply(board: Board, thread_id: str, *, sender: str, to: List[str], kind: str = "reply", body: str,
-          priority: str = "normal", in_reply_to: str = "", now: Optional[datetime] = None) -> Note:
+          priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None,
+          now: Optional[datetime] = None) -> Note:
     if kind not in CLI_KINDS:
         raise NoteError(f"kind '{kind}' can't be used in a reply; use one of {', '.join(CLI_KINDS)}"
                         " (close and reopen have their own commands)")
     thread = _open_thread(board, thread_id)
     return _add(board, thread, sender=sender, to=_recipients(to), kind=kind, body=body,
-                priority=priority, in_reply_to=in_reply_to, now=now)
+                priority=priority, in_reply_to=in_reply_to, due=due, now=now)
 
 
 def close(board: Board, thread_id: str, *, sender: str, body: str = "", now: Optional[datetime] = None) -> Note:
@@ -112,11 +113,12 @@ def _open_thread(board: Board, thread_id: str) -> Thread:
 
 
 def _add(board: Board, thread: Thread, *, sender: str, to: List[str], kind: str, body: str,
-         priority: str = "normal", in_reply_to: str = "", now: Optional[datetime] = None) -> Note:
+         priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None,
+         now: Optional[datetime] = None) -> Note:
     if in_reply_to and in_reply_to not in {n.id for n in thread.notes}:
         raise NoteError(f"in_reply_to '{in_reply_to}' is not a note in thread '{thread.id}'")
     note = notes.build(thread=thread.id, sender=sender.lower(), to=to, kind=kind, body=body,
-                       when=_now(now), priority=priority, in_reply_to=in_reply_to)
+                       when=_now(now), priority=priority, in_reply_to=in_reply_to, due=due)
     _check_or_raise(board, note, thread.id)
     board.write_note(note, thread.folder)
     return note

@@ -42,6 +42,7 @@ class Config:
     tidy_min_age_minutes: float = 30
     author_can_close: bool = True
     daily_digest: bool = True
+    due_rings_in_quiet_hours: bool = True
     bridge_interval_seconds: float = 30
     source_file: Optional[Path] = None
 
@@ -85,6 +86,26 @@ class Config:
         except Exception:
             return (f"{self.timezone} could not be loaded, so this computer's clock is used "
                     "(on Windows: pip install tzdata)")
+
+    def parse_when(self, text: str) -> Optional[datetime]:
+        """A time someone typed: ISO with a zone (2026-12-04T14:00:00Z), or a date and time on this
+        board's clock (2026-12-04 08:00, 2026-12-04 8:00 AM). None if it can't be read."""
+        text = " ".join(text.split())
+        try:
+            when = datetime.fromisoformat(text.replace("Z", "+00:00").replace("z", "+00:00"))
+        except ValueError:
+            when = None
+            for fmt in ("%Y-%m-%d %I:%M %p", "%Y-%m-%d %I:%M%p", "%Y-%m-%d %I %p", "%Y-%m-%d %H:%M"):
+                try:
+                    when = datetime.strptime(text.upper(), fmt)
+                    break
+                except ValueError:
+                    continue
+            if when is None:
+                return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=self.tz())
+        return when.astimezone(timezone.utc)
 
     def local(self, when: datetime) -> datetime:
         return when.astimezone(self.tz())
@@ -212,6 +233,7 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
         tidy_min_age_minutes=number("tidy_min_age_minutes", 30),
         author_can_close=bool(raw.get("author_can_close", True)),
         daily_digest=bool(raw.get("daily_digest", True)),
+        due_rings_in_quiet_hours=bool(raw.get("due_rings_in_quiet_hours", True)),
         bridge_interval_seconds=max(5.0, number("bridge_interval_seconds", 30)),
         source_file=source,
     )

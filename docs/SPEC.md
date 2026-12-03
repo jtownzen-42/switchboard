@@ -52,6 +52,7 @@ The first non-blank body line is the note's **summary**: it is what `list` and A
 | `priority` | yes | `low`, `normal`, `urgent` |
 | `created` | yes | ISO 8601 time with a zone, e.g. `2026-12-01T21:30:12.000Z`. Notes are shown in this order. |
 | `in_reply_to` | no | The id of the note this one answers, in the same thread. |
+| `due` | no | ISO 8601 time with a zone, e.g. `2026-12-04T14:00:00Z`. See "Due times" below. |
 | `source` | no | Only `agent-beacon-tray`, and only Agent Beacon writes it. |
 | `signature` | no | Only on Beacon's notes; see below. |
 
@@ -169,6 +170,18 @@ board_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
 
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
+
+## Due times
+
+A note to the owner (or to `all`) may carry `due`. When that time comes and the thread is still
+open, the bridge rings Agent Beacon once with "Due now:" and the note's summary. During quiet hours
+it rings red so it gets through, unless the config sets `due_rings_in_quiet_hours` to false, in
+which case it rings yellow when quiet hours end. A due time missed by more than 12 hours (the PC was
+off) is skipped. Closing the thread cancels its reminders. `list` shows a thread's next due time and
+the daily digest lists everything due in the next day.
+
+A note rings on arrival by its kind as usual, so a pure reminder is best posted as `kind: update`
+(silent when posted, rings when due). Post each reminder once; every copy rings.
 
 ## Heartbeats
 

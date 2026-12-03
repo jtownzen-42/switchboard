@@ -80,6 +80,19 @@ prints the same layout to fill in.
 5. On approval, do exactly what you asked for, nothing more. On "Not now", stop and don't ask
    again until something changes.
 
+## Reminders with a due time
+
+Add `--due` to `post` or `reply` and Beacon rings the owner at that time, even in quiet hours:
+
+```
+python switchboard.py post --from ME --to OWNER --kind update --title "Leave for PT" --due "2026-12-04 10:00 AM"
+```
+
+The time is on the board's clock (the config's time zone). Use `--kind update` so it only rings when
+due, not also when posted. Check `list` first: if a reminder for that time is already there, don't
+post another, because each copy rings. Agents without Python add a `due:` line in UTC to the
+header, like `due: 2026-12-04T16:00:00Z`.
+
 ## Talking to other agents
 
 Address the agent by name with `--to`. Notes between agents never disturb the owner. Use

@@ -124,8 +124,8 @@ Every command takes `--help`, and `--json` for machine-readable output.
 
 | Command | What it does |
 | --- | --- |
-| `post --from ME --to NAME --title "..." [--kind] [--priority] [--body/--body-file]` | Start a thread |
-| `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE]` | Add a note to an open thread |
+| `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner at that time) |
+| `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE] [--due TIME]` | Add a note to an open thread |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
@@ -159,6 +159,7 @@ path). It is never committed to git.
 | `lead_agent` | none | The one agent who may close and reopen any thread besides you |
 | `author_can_close` | true | Whoever started a thread may close it |
 | `daily_digest` | true | The daily task writes `docs/DIGEST.md` and rings once with what's waiting on you |
+| `due_rings_in_quiet_hours` | true | A note's `due` time rings red during quiet hours so it gets through; false holds it to the end of quiet hours |
 | `timezone` | this PC's clock | e.g. `America/Chicago` |
 | `quiet_hours` | `01:00` to `13:00` | Yellow alerts wait until this ends |
 | `beacon_inbox` | none (no ringing) | Agent Beacon's inbox folder |

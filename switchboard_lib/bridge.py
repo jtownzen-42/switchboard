@@ -33,6 +33,7 @@ from .notes import Note, NoteError
 VERSION = 1
 SETTLE_SECONDS = 5           # a file changed more recently than this may still be syncing
 FORGET_AFTER = timedelta(days=120)
+DUE_GRACE = timedelta(hours=12)  # a due time missed by more than this (PC was off) is skipped, not rung
 RED_LIMIT = timedelta(hours=1)  # one red ring per thread per hour; more urgent notes ring yellow
 APPROVE_CHOICES = ["Approve", "Not now"]
 
@@ -48,6 +49,7 @@ class PassResult:
     filed: List[str] = field(default_factory=list)       # inbox drops filed into threads
     rejected: List[str] = field(default_factory=list)    # inbox drops moved to inbox/rejected/
     waiting: List[str] = field(default_factory=list)     # notes that fail their check; retried each pass
+    due: List[dict] = field(default_factory=list)        # reminders rung because their due time came
     baselined: int = 0
     board_error: str = ""
 
@@ -120,6 +122,7 @@ class Bridge:
             data.setdefault("held", [])
             data.setdefault("red", {})
             data.setdefault("broken", {})
+            data.setdefault("due", {})
             return data
         return None
 
@@ -129,7 +132,7 @@ class Bridge:
         st = self.load_state()
         first_run = st is None
         if st is None:
-            st = {"version": VERSION, "seen": {}, "held": [], "red": {}, "broken": {},
+            st = {"version": VERSION, "seen": {}, "held": [], "red": {}, "broken": {}, "due": {},
                   "started": notes.iso(now)}
 
         try:
@@ -155,6 +158,12 @@ class Bridge:
                 for path in note_files(folder):
                     seen[path.stem] = stamp
                     result.baselined += 1
+                    if not folder.parent == self.board.threads_dir:
+                        continue
+                    try:
+                        self._remember_due(notes.read(path), st)
+                    except OSError:
+                        pass
             log.info("first start: remembered %d notes already on the board, rang none", result.baselined)
         else:
             for folder in self.board.thread_folders():
@@ -179,6 +188,7 @@ class Bridge:
                         result.waiting.append(path.stem)
                         continue
                     st["broken"].pop(path.stem, None)
+                    self._remember_due(note, st)
                     color = classify(note, self.cfg)
                     if color is None:
                         continue
@@ -196,6 +206,8 @@ class Bridge:
                         log.info("holding yellow for quiet hours: %s", note.id)
                     else:
                         self._send(payload, now, dry_run, result.rung)
+
+        self._ring_due(st, now, dry_run, result)
 
         if st["held"] and not self.cfg.in_quiet_hours(now):
             for item in st["held"]:
@@ -226,6 +238,62 @@ class Bridge:
         return result
 
     # -- helpers
+
+    def _remember_due(self, note: Note, st: dict) -> None:
+        """Notes with a due time for the owner (or all) are kept until that time comes."""
+        due = note.due
+        if due is None or note.id in st["due"]:
+            return
+        if self.cfg.owner not in note.recipients and "all" not in note.recipients:
+            return
+        st["due"][note.id] = {"due": notes.iso(due), "thread": note.thread, "rung": ""}
+
+    def _ring_due(self, st: dict, now: datetime, dry_run: bool, result: PassResult) -> None:
+        for note_id, item in sorted(st["due"].items(), key=lambda kv: kv[1]["due"]):
+            if item.get("rung"):
+                continue
+            due = notes.parse_time(item["due"])
+            if due is None or due > now:
+                continue
+            item["rung"] = notes.iso(now)
+            if now - due > DUE_GRACE:
+                log.info("due time long past (PC off?), not ringing: %s", note_id)
+                continue
+            thread = self.board.get(item["thread"])
+            if thread is None or thread.is_closed:
+                log.info("due time came but the thread is closed, not ringing: %s", note_id)
+                continue
+            note = next((n for n in thread.notes if n.id == note_id), None)
+            if note is None:
+                continue
+            quiet = self.cfg.in_quiet_hours(now)
+            color = "red" if quiet and self.cfg.due_rings_in_quiet_hours else "yellow"
+            payload = self._due_alert(note, thread, color)
+            if color == "yellow" and quiet:
+                st["held"].append({"thread": note.thread, "note": note.id, "alert": payload})
+                result.held.append(payload)
+                log.info("holding due reminder for quiet hours: %s", note_id)
+            else:
+                self._send(payload, now, dry_run, result.due)
+                log.info("rang %s for due time: %s", color, note_id)
+        cutoff = now - FORGET_AFTER
+        for note_id, item in list(st["due"].items()):
+            parsed = notes.parse_time(item["due"])
+            if item.get("rung") and (parsed is None or parsed < cutoff):
+                del st["due"][note_id]
+
+    def _due_alert(self, note: Note, thread, color: str) -> dict:
+        title = thread.first.summary if thread.first else note.thread
+        message = f"Due now: {note.summary}"
+        if note.summary != title:
+            message += f"\n({title})"
+        rest = note.body.strip().split("\n", 1)[1].strip() if "\n" in note.body.strip() else ""
+        if rest:
+            message += "\n" + " ".join(rest.split())[:240]
+        message += f"\nThread: {note.thread}"
+        return beacon.alert(alert_id=f"sb-due-{note.id}", color=color,
+                            agent=f"Switchboard reminder: {note.sender}", message=message,
+                            open_path=str(note.path) if note.path else "")
 
     def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict]) -> None:
         if not dry_run:

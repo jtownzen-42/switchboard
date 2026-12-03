@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -60,6 +60,20 @@ def open_board(args: argparse.Namespace) -> Board:
 
 # ------------------------------------------------------------------ board commands
 
+def due_from(args: argparse.Namespace, cfg: config.Config) -> Optional[datetime]:
+    """--due as a UTC time, or None. Refuses text it can't read and times already past."""
+    text = getattr(args, "due", None)
+    if not text:
+        return None
+    when = cfg.parse_when(text)
+    if when is None:
+        raise Refused(f"--due '{text}' is not a time; use like 2026-12-04 08:00 or 2026-12-04 8:00 AM "
+                      f"(board clock, {cfg.timezone or 'this PC'}) or 2026-12-04T14:00:00Z")
+    if when < datetime.now(timezone.utc) - timedelta(minutes=1):
+        raise Refused(f"--due {text} is already past")
+    return when
+
+
 def cmd_post(args: argparse.Namespace) -> int:
     board = open_board(args)
     kind, body = args.kind, read_body(args)
@@ -69,7 +83,7 @@ def cmd_post(args: argparse.Namespace) -> int:
     elif args.field:
         raise Refused("--field goes with --form (see: python switchboard.py forms)")
     note = posting.post(board, sender=args.sender, to=args.to, kind=kind, title=args.title,
-                        body=body, priority=args.priority)
+                        body=body, priority=args.priority, due=due_from(args, board.cfg))
     emit(args, note.to_dict(), f"Posted {note.id}\nThread: {note.thread}")
     return OK
 
@@ -80,7 +94,8 @@ def cmd_reply(args: argparse.Namespace) -> int:
     if not body.strip():
         raise Refused("the reply needs a body (--body, or --body-file)")
     note = posting.reply(board, args.thread, sender=args.sender, to=args.to, kind=args.kind, body=body,
-                         priority=args.priority, in_reply_to=args.in_reply_to or "")
+                         priority=args.priority, in_reply_to=args.in_reply_to or "",
+                         due=due_from(args, board.cfg))
     emit(args, note.to_dict(), f"Replied {note.id}\nThread: {note.thread}")
     return OK
 
@@ -112,10 +127,13 @@ def cmd_list(args: argparse.Namespace) -> int:
         threads = [t for t in threads if any(n.sender == args.sender.lower() for n in t.notes)]
     threads.sort(key=lambda t: t.last_activity() or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     lines = []
+    now = datetime.now(timezone.utc)
     for t in threads:
         last = t.last
         who = f"{last.sender} -> {last.fields.get('to', '')}" if last else "empty"
-        lines.append(f"{t.id:<42} {t.state:<6} {ago(t.last_activity()):>9}  {who}  {t.title[:50]}")
+        due = t.next_due(now) if not t.is_closed else None
+        when = f"  [due {board.cfg.local(due.due).strftime('%a %b %d %I:%M %p').replace(' 0', ' ')}]" if due else ""
+        lines.append(f"{t.id:<42} {t.state:<6} {ago(t.last_activity()):>9}  {who}  {t.title[:50]}{when}")
     text = "\n".join(lines) if lines else f"No {args.which} threads."
     emit(args, [t.to_dict() for t in threads], text)
     return OK
@@ -162,7 +180,7 @@ def cmd_template(args: argparse.Namespace) -> int:
         title = " ".join((args.title or "").split()) or "One line saying what this is about"
         thread, body = board.new_thread_id(title, now), f"# {title}\n\n{details}"
     note = notes.build(thread=thread, sender=args.sender.lower(), to=posting._recipients(args.to),
-                       kind=kind, body=body, when=now, priority=args.priority)
+                       kind=kind, body=body, when=now, priority=args.priority, due=due_from(args, board.cfg))
     problems = notes.check(note, board.cfg.known_names(), thread)
     if problems:
         raise Refused("; ".join(problems))
@@ -404,6 +422,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--body", help="the note text (Markdown)")
         p.add_argument("--body-file", help="read the note text from this file, or '-' to read piped text")
         p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
+        due_option(p)
+
+    def due_option(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--due", help="when this is due, on the board's clock (2026-12-04 08:00 or "
+                                     "2026-12-04 8:00 AM); Beacon rings the owner then")
 
     p = add("post", cmd_post, "Start a new thread.")
     p.add_argument("--from", dest="sender", required=True, help="your name, as in the config")
@@ -454,6 +477,7 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--title", help="title for a new thread")
     p.add_argument("--form", choices=list(forms.FORMS), help="lay the body out as a thread template (see: forms)")
     p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
+    due_option(p)
 
     p = add("heartbeat", cmd_heartbeat, "Check in: rewrite heartbeats/<you>.txt so the owner sees you're alive.")
     p.add_argument("--from", dest="sender", required=True)

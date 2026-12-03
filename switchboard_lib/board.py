@@ -32,6 +32,11 @@ class Thread:
     notes: List[notes.Note] = field(default_factory=list)
     archived: bool = False  # True when it sits under done/
 
+    def next_due(self, now: datetime) -> Optional[notes.Note]:
+        """The note with the soonest due time still ahead, if any."""
+        ahead = [n for n in self.notes if n.due is not None and n.due >= now]
+        return min(ahead, key=lambda n: n.due) if ahead else None
+
     @property
     def is_closed(self) -> bool:
         """Closed when the latest close/reopen note is a close."""

@@ -27,7 +27,7 @@ from typing import Dict, List, Optional
 KINDS = ("request", "reply", "approval", "update", "blocker", "sale", "refund", "close", "reopen")
 PRIORITIES = ("low", "normal", "urgent")
 REQUIRED = ("id", "thread", "from", "to", "kind", "priority", "created")
-OPTIONAL = ("in_reply_to", "source", "signature")
+OPTIONAL = ("in_reply_to", "due", "source", "signature")
 FIELD_ORDER = REQUIRED + OPTIONAL
 
 BEACON_SOURCE = "agent-beacon-tray"
@@ -78,6 +78,10 @@ class Note:
     @property
     def created(self) -> Optional[datetime]:
         return parse_time(self.fields.get("created", ""))
+
+    @property
+    def due(self) -> Optional[datetime]:
+        return parse_time(self.fields.get("due", ""))
 
     @property
     def summary(self) -> str:
@@ -179,6 +183,8 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
         problems.append(f"created '{f['created']}' is not an ISO time with a zone, like 2026-12-01T21:30:12Z")
     if f.get("in_reply_to") and not NOTE_ID_RE.match(f["in_reply_to"]):
         problems.append(f"in_reply_to '{f['in_reply_to']}' is not a note id")
+    if f.get("due") and parse_time(f["due"]) is None:
+        problems.append(f"due '{f['due']}' is not an ISO time with a zone, like 2026-12-04T14:00:00Z")
     if f.get("source") and f["source"] != BEACON_SOURCE:
         problems.append(f"source may only be '{BEACON_SOURCE}'")
     if note.path is not None and f.get("id") and note.path.name != f["id"] + ".md":
@@ -266,7 +272,7 @@ def slugify(title: str, limit: int = 40) -> str:
 
 
 def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when: datetime,
-          priority: str = "normal", in_reply_to: str = "") -> Note:
+          priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None) -> Note:
     fields = {
         "id": new_id(sender, kind, when),
         "thread": thread,
@@ -278,4 +284,6 @@ def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when
     }
     if in_reply_to:
         fields["in_reply_to"] = in_reply_to
+    if due is not None:
+        fields["due"] = iso(due)
     return Note(fields, body.strip("\n"))

@@ -26,6 +26,7 @@ class Digest:
     when: datetime
     waiting: List[Tuple[Thread, notes.Note]] = field(default_factory=list)
     closed: List[Thread] = field(default_factory=list)
+    coming: List[Tuple[Thread, notes.Note]] = field(default_factory=list)  # due in the next day
     issues: List[audit.Issue] = field(default_factory=list)
     unreadable: str = ""
 
@@ -83,11 +84,17 @@ def build(cfg: Config, now: Optional[datetime] = None) -> Digest:
         note = thread.waiting_on(cfg.owner)
         if note is not None:
             result.waiting.append((thread, note))
+        if not thread.is_closed and not thread.archived:
+            for n in thread.notes:
+                if n.due is not None and now <= n.due < now + WINDOW and (
+                        cfg.owner in n.recipients or "all" in n.recipients):
+                    result.coming.append((thread, n))
         closed = thread.closed_at() if thread.is_closed else None
         if closed and now - WINDOW < closed <= now:
             result.closed.append(thread)
     result.waiting.sort(key=lambda pair: pair[1].sort_key())
     result.closed.sort(key=lambda t: t.closed_at())
+    result.coming.sort(key=lambda pair: pair[1].due)
     return result
 
 
@@ -111,6 +118,10 @@ def render(cfg: Config, d: Digest) -> str:
     lines.append(f"## Waiting on you ({len(d.waiting)})")
     lines.append("")
     lines += [f"- {t.title} ({n.kind} from {n.sender}, {ago(n.created)}): `{t.id}`" for t, n in d.waiting] or ["- Nothing."]
+    if d.coming:
+        lines += ["", f"## Due in the next day ({len(d.coming)})", ""]
+        lines += [f"- {cfg.local(n.due).strftime('%a %I:%M %p').replace(' 0', ' ')}: {n.summary} (`{t.id}`)"
+                  for t, n in d.coming]
     lines += ["", f"## Closed in the last day ({len(d.closed)})", ""]
     lines += [f"- {t.title}: `{t.id}`" for t in d.closed] or ["- Nothing."]
     lines += ["", "## Agents gone quiet", ""]
