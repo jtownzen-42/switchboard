@@ -18,13 +18,14 @@ import hashlib
 import hmac
 import logging
 import os
+import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import beacon, files, notes, posting, state
+from . import beacon, config, files, notes, posting, state
 from .board import Board, BoardError, note_files
 from .config import Config
 from .notes import Note, NoteError
@@ -46,6 +47,7 @@ class PassResult:
     dropped: List[str] = field(default_factory=list)     # held alerts dropped because the thread closed
     filed: List[str] = field(default_factory=list)       # inbox drops filed into threads
     rejected: List[str] = field(default_factory=list)    # inbox drops moved to inbox/rejected/
+    waiting: List[str] = field(default_factory=list)     # notes that fail their check; retried each pass
     baselined: int = 0
     board_error: str = ""
 
@@ -109,6 +111,7 @@ class Bridge:
         self.board = Board(cfg)
         self.state_path = cfg.local_dir / "bridge_state.json"
         self.settle_seconds = SETTLE_SECONDS
+        self._config_seen_mtime: Optional[float] = None
 
     def load_state(self) -> Optional[dict]:
         data = state.load(self.state_path, None)
@@ -116,6 +119,7 @@ class Bridge:
             data.setdefault("seen", {})
             data.setdefault("held", [])
             data.setdefault("red", {})
+            data.setdefault("broken", {})
             return data
         return None
 
@@ -125,7 +129,8 @@ class Bridge:
         st = self.load_state()
         first_run = st is None
         if st is None:
-            st = {"version": VERSION, "seen": {}, "held": [], "red": {}, "started": notes.iso(now)}
+            st = {"version": VERSION, "seen": {}, "held": [], "red": {}, "broken": {},
+                  "started": notes.iso(now)}
 
         try:
             self.board.check_readable()
@@ -163,8 +168,17 @@ class Bridge:
                         log.warning("could not read %s: %s", path, e)
                         del seen[path.stem]  # try again next pass
                         continue
-                    if notes.check(note, self.cfg.known_names(), folder.name):
-                        continue  # a broken note never rings; the audit reports it
+                    problems = notes.check(note, self.cfg.known_names(), folder.name)
+                    if problems:
+                        # Not rung yet, and not forgotten: look again next pass, so it rings once fixed
+                        # (for example after a new agent is added to the config). Log it once.
+                        del seen[path.stem]
+                        if path.stem not in st["broken"]:
+                            log.warning("not ringing %s yet: %s", path.name, "; ".join(problems))
+                        st["broken"][path.stem] = stamp
+                        result.waiting.append(path.stem)
+                        continue
+                    st["broken"].pop(path.stem, None)
                     color = classify(note, self.cfg)
                     if color is None:
                         continue
@@ -203,6 +217,9 @@ class Bridge:
             parsed = notes.parse_time(when)
             if parsed is None or parsed < cutoff:
                 del seen[note_id]
+        for note_id in list(st["broken"]):
+            if note_id in seen:
+                del st["broken"][note_id]
 
         if not dry_run:
             self._save(st, now)
@@ -246,11 +263,40 @@ class Bridge:
         st["last_pass"] = notes.iso(now)
         state.save(self.state_path, st)
 
+    def _config_mtime(self) -> Optional[float]:
+        src = self.cfg.source_file
+        try:
+            return src.stat().st_mtime if src is not None else None
+        except OSError:
+            return None
+
+    def _reload_config_if_changed(self) -> None:
+        """Pick up config edits (a new agent, new colours) without restarting the bridge."""
+        mtime = self._config_mtime()
+        if mtime is None or mtime == self._config_seen_mtime:
+            return
+        if self._config_seen_mtime is None:
+            self._config_seen_mtime = mtime
+            return
+        try:
+            fresh = config.load(str(self.cfg.source_file))
+        except Exception as e:  # keep the old config if the file is half-written or broken
+            log.warning("config changed but could not be loaded, keeping the old one: %s", e)
+            return
+        self._config_seen_mtime = mtime
+        if fresh.local_dir != self.cfg.local_dir or fresh.board_path != self.cfg.board_path:
+            log.warning("config changed board or local folder; restart the bridge to use them")
+            return
+        self.cfg = fresh
+        self.board = Board(fresh)
+        log.info("config reloaded from %s", fresh.source_file)
+
     def watch(self, interval: Optional[float] = None, stop: Callable[[], bool] = lambda: False) -> None:
         interval = interval or self.cfg.bridge_interval_seconds
         log.info("bridge watching %s every %ss", self.cfg.board_path, interval)
         while not stop():
             try:
+                self._reload_config_if_changed()
                 self.run_once()
             except Exception:  # keep watching through Drive hiccups; the log has the details
                 log.exception("bridge pass failed")
@@ -264,15 +310,42 @@ class AlreadyRunning(Exception):
 
 
 class SingleInstance:
-    """Holds an OS lock on a file so a second bridge (another logon session) exits cleanly."""
+    """One bridge per local folder. Holds an OS lock on a file, and on Windows also a named
+    mutex, so a second bridge (another logon session, another Python) exits cleanly."""
 
     def __init__(self, path: Path):
         self.path = path
         self.handle = None
+        self.mutex = None
+
+    def _mutex_name(self) -> str:
+        digest = hashlib.sha256(str(self.path.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+        return f"Local\\Switchboard-bridge-{digest}"
+
+    def _take_mutex(self) -> None:
+        if os.name != "nt":
+            return
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, self._mutex_name())
+        if not handle:
+            return  # couldn't create one; the file lock still guards us
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS: another bridge holds it
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+            raise AlreadyRunning(f"another bridge already holds {self._mutex_name()}")
+        self.mutex = handle
+
+    def _drop_mutex(self) -> None:
+        if self.mutex is not None:
+            import ctypes
+            ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(self.mutex))
+            self.mutex = None
 
     def __enter__(self) -> "SingleInstance":
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.handle = open(self.path, "a+")
+        self._take_mutex()
+        self.handle = open(self.path, "a+b")
         try:
             if os.name == "nt":
                 import msvcrt
@@ -283,7 +356,10 @@ class SingleInstance:
                 fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.handle.close()
+            self.handle = None
+            self._drop_mutex()
             raise AlreadyRunning(f"another bridge already holds {self.path}") from None
+        log.info("bridge started: pid %s, python %s", os.getpid(), sys.executable)
         return self
 
     def __exit__(self, *exc) -> None:
@@ -296,3 +372,5 @@ class SingleInstance:
             except OSError:
                 pass
             self.handle.close()
+            self.handle = None
+        self._drop_mutex()

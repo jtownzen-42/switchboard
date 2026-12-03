@@ -158,6 +158,50 @@ class BridgeTests(BoardTestCase):
         rung = self.bridge.run_once(DAYTIME).rung
         self.assertEqual(len(rung), 2)  # the two good notes; the broken file is left for the audit
 
+    def test_note_from_new_agent_rings_once_agent_is_added(self):
+        # An agent posts before the owner adds it to the config: hold off, then ring once it's known.
+        self.start()
+        late = self.post()
+        newcomer_text = (f"---\nid: 20261201-200100Z-martha2-request-ab12\nthread: {late.thread}\n"
+                         "from: martha2\nto: jason\nkind: request\npriority: normal\n"
+                         "created: 2026-12-01T20:01:00.000Z\n---\nDid this ring?\n")
+        (self.board_path / "threads" / late.thread / "20261201-200100Z-martha2-request-ab12.md").write_text(
+            newcomer_text, encoding="utf-8")
+        first = self.bridge.run_once(DAYTIME)
+        self.assertEqual(first.waiting, ["20261201-200100Z-martha2-request-ab12"])
+        self.assertEqual([a["id"] for a in first.rung], ["sb-" + late.id])
+        again = self.bridge.run_once(DAYTIME + timedelta(minutes=1))
+        self.assertEqual(again.rung, [])  # still unknown: not rung, not forgotten
+        self.write_config(agents=["martha", "nyx", "claude", "gemini", "martha2"])
+        self.bridge = Bridge(self.cfg)
+        self.bridge.settle_seconds = 0
+        fixed = self.bridge.run_once(DAYTIME + timedelta(minutes=2))
+        self.assertEqual([a["id"] for a in fixed.rung], ["sb-20261201-200100Z-martha2-request-ab12"])
+        self.assertEqual(fixed.waiting, [])
+        self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(minutes=3)).rung, [])
+
+    def test_watch_reloads_config_when_the_file_changes(self):
+        self.start()
+        self.assertNotIn("martha2", self.bridge.cfg.known_names())
+        self.bridge._reload_config_if_changed()  # remembers the current file
+        import os, time as _t
+        self.write_config(agents=["martha", "nyx", "claude", "gemini", "martha2"])
+        st = self.config_path.stat()
+        os.utime(self.config_path, (st.st_atime, st.st_mtime + 5))
+        self.bridge._reload_config_if_changed()
+        self.assertIn("martha2", self.bridge.cfg.known_names())
+
+    def test_broken_config_edit_keeps_the_old_config(self):
+        self.start()
+        self.bridge._reload_config_if_changed()
+        import os
+        self.config_path.write_text("{ not json", encoding="utf-8")
+        st = self.config_path.stat()
+        os.utime(self.config_path, (st.st_atime, st.st_mtime + 5))
+        with self.assertLogs("switchboard", level="WARNING"):
+            self.bridge._reload_config_if_changed()
+        self.assertIn("nyx", self.bridge.cfg.known_names())
+
     def test_conflict_copies_and_temp_files_are_ignored(self):
         self.start()
         note = self.post()

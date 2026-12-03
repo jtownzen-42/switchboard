@@ -29,6 +29,17 @@ if (-not $python -or -not $pythonw) {
 & $python -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"
 if ($LASTEXITCODE -ne 0) { throw "Switchboard needs Python 3.9 or newer." }
 
+# The python/pythonw found on PATH is often a WindowsApps alias (Microsoft Store or Python
+# install manager). That stub starts the real interpreter as a second process, which looks like
+# two bridges. Ask Python where it really lives and use that pythonw.exe for the tasks.
+$real = (& $python -c "import sys; print(sys.executable)").Trim()
+if ($real -and (Test-Path $real)) {
+    $python = $real
+    $realw = Join-Path (Split-Path $real -Parent) "pythonw.exe"
+    if (Test-Path $realw) { $pythonw = $realw }
+}
+Write-Output "Using Python at $python"
+
 # Time zone names like America/Chicago need the free tzdata package on Windows (it has no
 # time zone database of its own). Install or update it every time so the configured zone works.
 Write-Output "Installing the free tzdata package (time zone names for Windows)..."
