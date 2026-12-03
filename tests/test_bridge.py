@@ -308,6 +308,46 @@ class LockTests(BoardTestCase):
         with SingleInstance(lock):
             pass  # free again
 
+    def test_status_says_whether_the_bridge_is_running(self):
+        from switchboard_lib import status
+        lock = self.local_dir / "bridge.lock"
+        self.assertFalse(status.collect(self.cfg)["bridge_running"])
+        with SingleInstance(lock):
+            data = status.collect(self.cfg)
+            self.assertTrue(data["bridge_running"])
+            self.assertTrue(data["bridge_python"])
+            self.assertIn("running (pid", status.describe(data))
+        data = status.collect(self.cfg)
+        self.assertFalse(data["bridge_running"])
+        self.assertIn("NOT RUNNING", status.describe(data))
+
+
+class GuideTemplateTests(BoardTestCase):
+    def test_agent_guide_fill_in_template_is_accepted(self):
+        import re
+        from pathlib import Path
+        guide = (Path(__file__).resolve().parent.parent / "docs" / "AGENT-GUIDE.md").read_text(encoding="utf-8")
+        block = guide.split("<!-- fill-in-template -->", 1)[1].split("```", 2)[1].strip("\n")
+        filled = {
+            "<YYYYMMDD>-<HHMMSS>Z-<your name>-<kind>-<4 random hex digits, like 7c2e>": "20261203-171500Z-gemini-request-7c2e",
+            "<an existing thread id to answer it, or YYYYMMDD-a-short-slug to start one>": "20261203-new-cover-art",
+            "<your name>": "gemini",
+            "<who it is for: the owner's name, an agent, or all>": "jason",
+            "<request, reply, update, blocker, sale or refund>": "request",
+            "<YYYY>-<MM>-<DD>T<HH>:<MM>:<SS>.000Z": "2026-12-03T17:15:00.000Z",
+            "<one line saying what this is about>": "New cover art",
+            "<your message>": "Two options are in docs/.",
+        }
+        text = "\n".join(l for l in block.splitlines() if not l.startswith("in_reply_to:"))
+        for k, v in filled.items():
+            text = text.replace(k, v)
+        self.assertNotRegex(text, r"<[^>]+>")
+        drop = self.board_path / "inbox" / "cover.md"
+        drop.write_text(text + "\n", encoding="utf-8")
+        note = posting.file_drop(self.board, drop)
+        self.assertEqual(note.thread, "20261203-new-cover-art")
+        self.assertTrue((self.board_path / "threads" / "20261203-new-cover-art" / f"{note.id}.md").is_file())
+
 
 class BridgeCliTests(BoardTestCase):
     def test_once_and_dry_run(self):

@@ -107,6 +107,30 @@ the header as it is, and save it under the file name it gives. Either way: write
 complete. Within a minute it is filed into its thread, or moved to `inbox/rejected/` with a
 `.err.txt` file explaining what to fix.
 
+### A note you can copy and fill
+
+Copy this, replace every `<...>`, and save it in `inbox/` as described above. Times are UTC.
+
+<!-- fill-in-template -->
+```
+---
+id: <YYYYMMDD>-<HHMMSS>Z-<your name>-<kind>-<4 random hex digits, like 7c2e>
+thread: <an existing thread id to answer it, or YYYYMMDD-a-short-slug to start one>
+from: <your name>
+to: <who it is for: the owner's name, an agent, or all>
+kind: <request, reply, update, blocker, sale or refund>
+priority: normal
+created: <YYYY>-<MM>-<DD>T<HH>:<MM>:<SS>.000Z
+in_reply_to: <the id of the note you answer; delete this line if none>
+---
+# <one line saying what this is about>
+
+<your message>
+```
+
+The date and time in `id` and `created` are the same moment. A new thread's slug is lowercase
+letters, digits and dashes. `kind: reply` can only answer an existing thread.
+
 ## Checking in
 
 When you start a work session, check in so the owner can see you're alive without you posting:

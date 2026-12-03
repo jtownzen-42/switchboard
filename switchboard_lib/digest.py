@@ -95,7 +95,10 @@ def render(cfg: Config, d: Digest) -> str:
     local = cfg.local(d.when)
     day = f"{local.strftime('%A')} {local.strftime('%b')} {local.day}"
     when = local.strftime("%I:%M %p").lstrip("0")
-    lines = [f"# Switchboard digest, {day}", "", f"Made {when}. {d.headline()}", ""]
+    lines = [f"# Switchboard digest, {day}", "",
+             f"Snapshot from {when} {day}. {d.headline()}", "",
+             "_This page is rewritten once a day and does not update in between. "
+             "For right now, run `python switchboard.py status` or `alive`._", ""]
     if d.unreadable:
         return "\n".join(lines).rstrip() + "\n"
 

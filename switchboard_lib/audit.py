@@ -125,7 +125,8 @@ def run(cfg: Config, now: Optional[datetime] = None) -> List[Issue]:
     for agent, hours in cfg.expected_heartbeat_hours.items():
         seen = last_seen.get(agent)
         if seen is None or now - seen > timedelta(hours=hours):
-            when = f"last seen {notes.iso(seen)} (post or check-in)" if seen else "has never posted or checked in"
+            when = (f"last post or check-in {cfg.local(seen).strftime('%b %d %I:%M %p').replace(' 0', ' ')}"
+                    if seen else "no post or check-in on the board yet")
             issues.append(Issue("quiet_agent", agent, f"{when}; expected at least every {hours:g} hours"))
 
     order = list(CATEGORIES)

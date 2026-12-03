@@ -1,6 +1,7 @@
 """`switchboard.py status`: one screen on how the board and its helpers are doing."""
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -42,6 +43,11 @@ def collect(cfg: Config, now: Optional[datetime] = None) -> dict:
     bridge = state.load(cfg.local_dir / "bridge_state.json", {})
     data["bridge_last_pass"] = bridge.get("last_pass", "")
     data["held_yellow"] = len(bridge.get("held", []))
+    from .bridge import SingleInstance
+    data["bridge_running"] = SingleInstance(cfg.local_dir / "bridge.lock").held_by_another()
+    process = state.load(cfg.local_dir / "bridge_process.json", {})
+    data["bridge_pid"] = process.get("pid") if data["bridge_running"] else None
+    data["bridge_python"] = process.get("python", "") if data["bridge_running"] else ""
     audit = state.load(cfg.local_dir / "audit_state.json", {})
     data["last_audit"] = audit.get("last_run", "")
     data["last_audit_issues"] = audit.get("issues", None)
@@ -74,10 +80,23 @@ def describe(d: dict) -> str:
         f"Beacon inbox: {d['beacon_inbox'] or 'not set, so nothing rings'}"
         + ("" if not d["beacon_inbox"] or d["beacon_inbox_writable"] else "  (NOT WRITABLE: nothing can ring)"),
         f"Beacon key:   {'present' if d['beacon_key'] else 'missing (run setup); owner approvals cannot be verified'}",
-        f"Bridge:       {('last looked ' + d['bridge_last_pass']) if d['bridge_last_pass'] else 'has not run yet'}"
+        f"Bridge:       {_bridge_line(d)}"
+        + (f", last looked {d['bridge_last_pass']}" if d["bridge_last_pass"] else ", has not run yet")
         + (f", {d['held_yellow']} yellow held for quiet hours" if d["held_yellow"] else ""),
         f"Last audit:   {d['last_audit'] or 'never'}"
         + (f" ({d['last_audit_issues']} issues)" if d["last_audit_issues"] else ""),
         f"Last backup:  {d['last_backup'] or 'never'}",
     ]
     return "\n".join(lines)
+
+
+def _bridge_line(d: dict) -> str:
+    running = d.get("bridge_running")
+    if running is None:
+        return "can't tell if running"
+    if not running:
+        how = ("Start-ScheduledTask -TaskPath \\Switchboard\\ -TaskName 'Switchboard Bridge'" if os.name == "nt"
+               else "python switchboard.py bridge")
+        return f"NOT RUNNING (start it: {how})"
+    pid = f" (pid {d['bridge_pid']}, {d['bridge_python']})" if d.get("bridge_pid") else ""
+    return "running" + pid

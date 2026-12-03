@@ -342,6 +342,29 @@ class SingleInstance:
             ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(self.mutex))
             self.mutex = None
 
+    def held_by_another(self) -> Optional[bool]:
+        """True if a bridge is running on this local folder, without disturbing it.
+        None if this PC can't tell."""
+        if os.name == "nt":
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenMutexW.restype = ctypes.c_void_p
+            handle = kernel32.OpenMutexW(0x00100000, False, self._mutex_name())  # SYNCHRONIZE
+            if handle:
+                kernel32.CloseHandle(ctypes.c_void_p(handle))
+                return True
+            return False if ctypes.get_last_error() == 2 else None  # 2: no such mutex
+        if not self.path.exists():
+            return False
+        import fcntl
+        try:
+            with open(self.path, "a+b") as probe:
+                fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+            return False
+        except OSError:
+            return True
+
     def __enter__(self) -> "SingleInstance":
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._take_mutex()
@@ -360,6 +383,12 @@ class SingleInstance:
             self._drop_mutex()
             raise AlreadyRunning(f"another bridge already holds {self.path}") from None
         log.info("bridge started: pid %s, python %s", os.getpid(), sys.executable)
+        try:
+            state.save(self.path.with_name("bridge_process.json"),
+                       {"pid": os.getpid(), "python": sys.executable,
+                        "started": notes.iso(datetime.now(timezone.utc))})
+        except OSError:
+            pass  # only used by `status`
         return self
 
     def __exit__(self, *exc) -> None:
