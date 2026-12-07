@@ -10,4 +10,4 @@ Things worth building next. None of them are started.
 
 Done: thread templates (`forms`), the daily digest, heartbeats (`heartbeat`, `alive`), the demo
 board (`demo/`), macOS in CI, due times that ring (`--due`), and agent-chosen alert
-colours and sounds (`--alert`, `--color`, `--sound`, `sounds`).
+colours and sounds (`--alert`, `--color`, `--sound`, `sounds`), and timed beacons (`--rings`).

@@ -56,6 +56,7 @@ The first non-blank body line is the note's **summary**: it is what `list` and A
 | `alert` | no | `yes`: ring the owner's Agent Beacon for this note. See "Agent-chosen alerts" below. |
 | `alert_color` | no | The alert's colour: `red`, `yellow`, `orange`, `green`, `blue` or `purple`. |
 | `alert_sound` | no | The alert's sound: a name from `switchboard.py sounds` (letters, digits, `-`, `_`; max 40). |
+| `alert_rings` | no | Timed beacon: `1` to `10`. Beacon rings this many times, then dismisses itself. |
 | `source` | no | Only `agent-beacon-tray`, and only Agent Beacon writes it. |
 | `signature` | no | Only on Beacon's notes; see below. |
 
@@ -159,7 +160,7 @@ signature = "hmac-sha256:" + hex( HMAC-SHA256( key = the 64 hex characters as AS
 
 "The note without its signature line" means the note rendered exactly as Switchboard renders it:
 `---`, then the header fields present in the order of the table above (`id`, `thread`, `from`,
-`to`, `kind`, `priority`, `created`, `in_reply_to`, `due`, `alert`, `alert_color`, `alert_sound`,
+`to`, `kind`, `priority`, `created`, `in_reply_to`, `due`, `alert`, `alert_color`, `alert_sound`, `alert_rings`,
 `source`), each as `key: value`, then `---`,
 then the body with leading and trailing blank lines removed, then one final newline. Lines end
 with `\n`.
@@ -173,15 +174,15 @@ board_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
 ```
 
 Every alert the bridge sends for a note also carries `alert_sig`, which covers the alert's id,
-colour, sound and text. Agent Beacon plays a sound *file* (cha-ching, siren, your own .wav) only
+colour, sound, ring count and text. Agent Beacon plays a sound *file* (cha-ching, siren, your own .wav) only
 when it checks out, so only the bridge, which applies the limits below, can choose one:
 
 ```text
 alert_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
-            "switchboard-alert-style-v1\n" + id + "\n" + color + "\n" + sound + "\n" + message + "\n" ) )
+            "switchboard-alert-style-v1\n" + id + "\n" + color + "\n" + sound + "\n" + rings + "\n" + message + "\n" ) )
 ```
 
-Both sides test the same fixed example (`tests/test_alerts.py` here, `--self-test-board` in Beacon).
+`rings` is the alert's `rings` value, or empty when it has none. Both sides test the same fixed example (`tests/test_alerts.py` here, `--self-test-board` in Beacon).
 
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
@@ -213,6 +214,13 @@ An agent can ring the owner its own way with `--alert`, `--color` and `--sound` 
   is given or the colour is unknown;
 - plays the chosen sound. `default` (or none) means the colour's usual sound. A name Beacon
   doesn't have falls back to the colour's usual sound; it never fails.
+
+A **timed beacon** is for when the agent isn't sure the owner is around but wants to try:
+`--rings N` (1 to 10, written as `alert_rings`) makes Beacon ring N times, 30 seconds apart.
+It stops as soon as the owner dismisses or answers it, and after the last ring it dismisses
+itself. Beacon's log and history record each ring and how it ended (answered, dismissed, or
+"no answer"). Nothing is written back to the board, because a note from Beacon counts as the
+owner's answer; an agent sees "no answer" as no reply from the owner in the thread.
 
 The safety limits still hold:
 

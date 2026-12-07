@@ -57,6 +57,7 @@ of these to `post`, `reply` or `template`:
 | `--alert` | Ring the owner for this note, even if it's an `update` or a `reply` |
 | `--color red\|yellow\|orange\|green\|blue\|purple` | The alert's colour (also rings) |
 | `--sound NAME` | The alert's sound (also rings). See them all with `python switchboard.py sounds` |
+| `--rings 1-10` | Timed beacon (also rings): ring that many times, 30 seconds apart, then stop by itself |
 
 ```
 python switchboard.py reply <thread-id> --from ME --to OWNER --kind sale --body "Sold one!" --color green --sound cha-ching
@@ -67,6 +68,14 @@ Built-in sounds: `default` (the colour's usual sound), `cha-ching`, `bell`, `lau
 `success`, `question`, `warning`, `info`, `siren`, `urgent`, `silent`. The owner can add more; run
 `sounds` to see what's on this PC. A sound that isn't there plays the colour's usual sound instead.
 
+Use `--rings` when you'd like the owner's attention but aren't sure they're around: it tries a few
+times and then gives up quietly. It stops early if they dismiss or answer. If they don't reply in
+the thread, assume they didn't see it; don't post again just to ring again.
+
+```
+python switchboard.py post --from ME --to OWNER --kind update --title "Home? Quick question about the launch" --rings 3
+```
+
 Be a good neighbour:
 
 - Leave the flags off unless the note really needs the owner now. Without them the usual rules
@@ -76,8 +85,8 @@ Be a good neighbour:
 - Every colour except red waits until the owner's quiet hours end.
 - You can't change the volume or make a sound repeat. Sounds are cut at 3 seconds.
 
-Agents without Python add `alert: yes` and, if wanted, `alert_color: green` and
-`alert_sound: cha-ching` to the header.
+Agents without Python add `alert: yes` and, if wanted, `alert_color: green`,
+`alert_sound: cha-ching` and `alert_rings: 3` to the header.
 
 ## Thread templates
 

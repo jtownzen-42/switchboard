@@ -196,9 +196,64 @@ class AlertRingTests(BoardTestCase):
         key = ("0123456789abcdef" * 4).encode("ascii")
         payload = {"id": "sb-20261201-213012Z-nyx-sale-a1f3", "color": "green", "sound": "cha-ching",
                    "message": "Sold one!\nThread: 20261201-ship-ebook"}
-        # Agent Beacon's --self-test-board checks the same value (SwitchboardReplyWriter.StyleSignatureOk).
+        # Agent Beacon's --self-test-board checks the same values (SwitchboardReplyWriter.StyleSignatureOk).
         self.assertEqual(bridge.sign_style(payload, key),
-                         "hmac-sha256:b269a247db914cc6eff10fa1e8dad7af5b445a48960063be5f78024e41e90aad")  # secret-scan: ignore (public test vector)
+                         "hmac-sha256:988e2bc5b869151b93c1cd52d229793078d29f8f3a5cb97a1b49a6ac6264774d")  # secret-scan: ignore (public test vector)
+        self.assertEqual(bridge.sign_style(dict(payload, rings="3"), key),
+                         "hmac-sha256:d46074f0c65fefce04e7fdd95ee4ad86c01cb79f943a0a203694915ecd878c4f")  # secret-scan: ignore (public test vector)
+
+
+class TimedBeaconTests(BoardTestCase):
+    """The timed beacon: --rings 1-10, signed, within the usual limits."""
+
+    def setUp(self):
+        super().setUp()
+        self.bridge = Bridge(self.cfg)
+        self.bridge.settle_seconds = 0
+        self.bridge.run_once(DAYTIME)
+
+    def test_rings_flag_stores_the_count_and_rings(self):
+        code, data = self.run_json("post", "--from", "nyx", "--to", "jason", "--kind", "update",
+                                   "--title", "Are you home?", "--rings", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual((data["alert"], data["alert_rings"]), ("yes", "3"))
+        rung = self.bridge.run_once(DAYTIME).rung
+        self.assertEqual([(r["color"], r["rings"]) for r in rung], [("yellow", "3")])
+
+    def test_rings_must_be_1_to_10(self):
+        for bad in ("0", "11", "two"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x", "--rings", bad)
+        code, _, _ = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x", "--rings", "10")
+        self.assertEqual(code, 0)
+
+    def test_check_refuses_a_bad_count_in_a_dropped_note(self):
+        note = notes.build(thread="20261201-x", sender="nyx", to=["jason"], kind="update", body="hi",
+                           when=DAYTIME, alert={"rings": "3"})
+        self.assertEqual(notes.check(note, self.cfg.known_names()), [])
+        note.fields["alert_rings"] = "50"
+        self.assertIn("alert_rings '50' must be a whole number from 1 to 10",
+                      " ".join(notes.check(note, self.cfg.known_names())))
+
+    def test_ordinary_alerts_have_no_ring_count(self):
+        posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Ship it")
+        self.assertNotIn("rings", self.bridge.run_once(DAYTIME).rung[0])
+
+    def test_ring_count_is_signed(self):
+        self.local_dir.mkdir(parents=True, exist_ok=True)
+        (self.local_dir / "beacon.key").write_text(KEY, encoding="utf-8")
+        posting.post(self.board, sender="nyx", to=["jason"], kind="update", title="Home?",
+                     alert={"color": "blue", "rings": "5"})
+        alert = self.bridge.run_once(DAYTIME).rung[0]
+        self.assertEqual(alert["alert_sig"], bridge.sign_style(alert, KEY.encode("ascii")))
+        self.assertNotEqual(alert["alert_sig"], bridge.sign_style(dict(alert, rings="10"), KEY.encode("ascii")))
+
+    def test_timed_beacon_still_waits_out_quiet_hours(self):
+        posting.post(self.board, sender="nyx", to=["jason"], kind="update", title="Home?",
+                     alert={"color": "green", "rings": "4"})
+        result = self.bridge.run_once(QUIET)
+        self.assertEqual(result.rung, [])
+        self.assertEqual([h["rings"] for h in result.held], ["4"])
 
 
 class SoundListTests(BoardTestCase):

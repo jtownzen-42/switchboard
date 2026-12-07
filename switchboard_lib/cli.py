@@ -79,7 +79,8 @@ def alert_from(args: argparse.Namespace, cfg: config.Config) -> Optional[Dict[st
     An unknown sound is allowed (Beacon falls back to the usual one) but gets a warning."""
     color = getattr(args, "color", None) or ""
     raw_sound = getattr(args, "sound", None) or ""
-    if not (getattr(args, "alert", False) or color or raw_sound):
+    rings = getattr(args, "rings", None)
+    if not (getattr(args, "alert", False) or color or raw_sound or rings):
         return None
     sound = sounds.clean_name(raw_sound)
     if raw_sound and not sound:
@@ -90,7 +91,7 @@ def alert_from(args: argparse.Namespace, cfg: config.Config) -> Optional[Dict[st
     if sound and not sounds.known(cfg, sound):
         print(f"Note: no sound called '{sound}' on this PC (see: python switchboard.py sounds); "
               "Beacon will play the usual sound unless the owner adds it.", file=sys.stderr)
-    return {"color": color, "sound": sound}
+    return {"color": color, "sound": sound, "rings": str(rings) if rings else ""}
 
 
 def cmd_post(args: argparse.Namespace) -> int:
@@ -294,8 +295,10 @@ def cmd_show(args: argparse.Namespace) -> int:
         when = board.cfg.local(n.created).strftime("%Y-%m-%d %H:%M") if n.created else "?"
         tag = f" [{n.priority}]" if n.priority == "urgent" else ""
         if n.wants_alert:
-            tag += " [alert " + "/".join(v for v in (n.fields.get("alert_color"), n.fields.get("alert_sound")) if v) + "]" \
-                if n.fields.get("alert_color") or n.fields.get("alert_sound") else " [alert]"
+            bits = [v for v in (n.fields.get("alert_color"), n.fields.get("alert_sound")) if v]
+            if n.fields.get("alert_rings"):
+                bits.append(f"{n.fields['alert_rings']} rings")
+            tag += f" [alert {' / '.join(bits)}]" if bits else " [alert]"
         parts.append(f"--- {when}  {n.sender} -> {n.fields.get('to', '')}  {n.kind}{tag}  ({n.id})")
         parts.append(n.body)
         parts.append("")
@@ -484,6 +487,10 @@ def build_parser() -> argparse.ArgumentParser:
                             "per thread per hour, and it is the only colour that rings during quiet hours")
         g.add_argument("--sound", help="the alert's sound (implies --alert): a name from "
                                        "'python switchboard.py sounds', like cha-ching, bell, laugh or siren")
+        g.add_argument("--rings", type=int, choices=range(1, notes.MAX_RINGS + 1), metavar="1-10",
+                       help="timed beacon (implies --alert): ring this many times, 30 seconds apart, then "
+                            "dismiss itself. Stops early if the owner dismisses or answers. For when you "
+                            "aren't sure the owner is around")
 
     def due_option(p: argparse.ArgumentParser) -> None:
         p.add_argument("--due", help="when this is due, on the board's clock (2026-12-04 08:00 or "

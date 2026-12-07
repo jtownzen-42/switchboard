@@ -11,6 +11,8 @@ Rules (docs/SPEC.md has the full list):
     sound its sender chose, even if its kind is silent or it isn't addressed to the owner. The same
     limits apply: red and loud sounds (siren, urgent) at most once per thread per hour, and every
     colour but red waits out quiet hours. Unknown colours or sounds fall back to the usual ones.
+  - `alert_rings: N` (1-10, --rings) makes it a timed beacon: Beacon rings N times, 30 seconds
+    apart, stops if the owner dismisses or answers, then dismisses itself and logs it.
   - Each note rings at most once. On its very first start the bridge remembers everything already
     on the board and rings for none of it.
 
@@ -78,6 +80,12 @@ def classify(note: Note, cfg: Config) -> Optional[str]:
     return RING_COLORS.get(note.kind)
 
 
+def ring_count(note: Note) -> int:
+    """How many times a timed beacon rings (alert_rings), or 0 for an ordinary alert."""
+    value = note.fields.get("alert_rings", "")
+    return int(value) if value.isdigit() and 1 <= int(value) <= notes.MAX_RINGS else 0
+
+
 def ring_style(note: Note, cfg: Config) -> Optional[Tuple[str, str, bool]]:
     """(colour, Beacon sound, chosen by the sender) for this note, or None to stay silent.
 
@@ -106,15 +114,16 @@ def sign_alert(payload: dict, key: bytes) -> str:
     return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def style_signing_text(alert_id: str, color: str, sound: str, message: str) -> str:
-    """What alert_sig covers: the alert's id, colour, sound and text. Beacon plays a sound file only
+def style_signing_text(alert_id: str, color: str, sound: str, rings: str, message: str) -> str:
+    """What alert_sig covers: the alert's id, colour, sound, ring count ('' for one) and text. Beacon plays a sound file only
     when this checks out, so only the bridge (which applies the red/siren and quiet-hours limits)
     can choose one, and nobody can swap the colour or sound of an alert after it was signed."""
-    return f"switchboard-alert-style-v1\n{alert_id}\n{color}\n{sound}\n{message}\n"
+    return f"switchboard-alert-style-v1\n{alert_id}\n{color}\n{sound}\n{rings}\n{message}\n"
 
 
 def sign_style(payload: dict, key: bytes) -> str:
-    text = style_signing_text(payload["id"], payload["color"], payload["sound"], payload["message"])
+    text = style_signing_text(payload["id"], payload["color"], payload["sound"], payload.get("rings", ""),
+                              payload["message"])
     return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -134,7 +143,7 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
                  "board_reply_to": note.sender, "board_in_reply_to": note.id}
     payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
                            message=message, open_path=str(note.path) if note.path else "",
-                           choices=choices, extra=extra, sound=sound)
+                           choices=choices, extra=extra, sound=sound, rings=ring_count(note))
     key = notes.load_key(cfg.beacon_key_path)
     if key is not None:
         if choices:
@@ -241,6 +250,8 @@ class Bridge:
                         else:
                             st["red"][note.thread] = stamp
                     payload = alert_for(note, color, self.cfg, sound)
+                    if payload.get("rings"):
+                        log.info("timed beacon: %s rings for %s", payload["rings"], note.id)
                     hold = color == "yellow" or (chosen and color != "red")
                     if hold and self.cfg.in_quiet_hours(now):
                         st["held"].append({"thread": note.thread, "note": note.id, "alert": payload})

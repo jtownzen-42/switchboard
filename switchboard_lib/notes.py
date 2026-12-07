@@ -27,7 +27,7 @@ from typing import Dict, List, Optional
 KINDS = ("request", "reply", "approval", "update", "blocker", "sale", "refund", "close", "reopen")
 PRIORITIES = ("low", "normal", "urgent")
 REQUIRED = ("id", "thread", "from", "to", "kind", "priority", "created")
-OPTIONAL = ("in_reply_to", "due", "alert", "alert_color", "alert_sound", "source", "signature")
+OPTIONAL = ("in_reply_to", "due", "alert", "alert_color", "alert_sound", "alert_rings", "source", "signature")
 FIELD_ORDER = REQUIRED + OPTIONAL
 
 BEACON_SOURCE = "agent-beacon-tray"
@@ -39,6 +39,7 @@ NOTE_ID_RE = re.compile(r"^\d{8}-\d{6}Z-[a-z][a-z0-9_-]{0,31}-[a-z]+-[0-9a-f]{4}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 ALERT_WORD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # alert_color / alert_sound values
 MAX_THREAD_LEN = 80
+MAX_RINGS = 10  # a timed beacon rings at most this many times, then dismisses itself
 
 
 class NoteError(ValueError):
@@ -87,7 +88,7 @@ class Note:
     @property
     def wants_alert(self) -> bool:
         """The sender asked for a Beacon ring (--alert, --color or --sound)."""
-        return any(self.fields.get(k) for k in ("alert", "alert_color", "alert_sound"))
+        return any(self.fields.get(k) for k in ("alert", "alert_color", "alert_sound", "alert_rings"))
 
     @property
     def summary(self) -> str:
@@ -196,6 +197,8 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
     for key in ("alert_color", "alert_sound"):
         if f.get(key) and not ALERT_WORD_RE.match(f[key]):
             problems.append(f"{key} '{f[key][:40]}' must be a plain name like purple or cha-ching")
+    if f.get("alert_rings") and f["alert_rings"] not in [str(n) for n in range(1, MAX_RINGS + 1)]:
+        problems.append(f"alert_rings '{f['alert_rings'][:10]}' must be a whole number from 1 to {MAX_RINGS}")
     if f.get("source") and f["source"] != BEACON_SOURCE:
         problems.append(f"source may only be '{BEACON_SOURCE}'")
     if note.path is not None and f.get("id") and note.path.name != f["id"] + ".md":
@@ -305,4 +308,6 @@ def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when
             fields["alert_color"] = alert["color"]
         if alert.get("sound"):
             fields["alert_sound"] = alert["sound"]
+        if alert.get("rings"):
+            fields["alert_rings"] = str(alert["rings"])
     return Note(fields, body.strip("\n"))

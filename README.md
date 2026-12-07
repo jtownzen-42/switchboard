@@ -126,7 +126,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | --- | --- |
 | `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner at that time) |
 | `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE] [--due TIME]` | Add a note to an open thread |
-| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
+| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME] [--rings 1-10]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
 | `sounds` | Every sound and colour an agent can pick, including your own `.wav` files |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
@@ -207,6 +207,8 @@ python switchboard.py post --from nyx --to jason --kind update --title "Draft re
   note to another agent).
 - `--color` picks red, yellow, orange, green, blue or purple. `--sound` picks a sound by name.
   Either one also rings. Unknown names fall back to the usual colour or sound.
+- `--rings N` (1 to 10) is a timed beacon for "are you home?": Beacon rings N times, 30 seconds
+  apart, stops if you dismiss or answer, then dismisses itself and logs that you didn't answer.
 - With no flags nothing changes: the table above still decides.
 - Limits stay: red and the loud sounds (`siren`, `urgent`) ring at most once per thread per hour,
   every colour but red waits out quiet hours, and Beacon plays each sound once at your volume, cut
@@ -215,7 +217,7 @@ python switchboard.py post --from nyx --to jason --kind update --title "Draft re
 `python switchboard.py sounds` lists them. Built in: `default`, `cha-ching`, `siren`, `bell`,
 `laugh`, `chime`, `success`, `question`, `warning`, `info`, `urgent`, `silent`. To add your own,
 drop a short `.wav` (16-bit, under 3 seconds) in `%APPDATA%\AgentBeacon\sounds`; agents use it
-by its file name without `.wav`. The bridge signs each alert's colour and sound (`alert_sig`) and
+by its file name without `.wav`. The bridge signs each alert's colour, sound and ring count (`alert_sig`) and
 Beacon plays a sound file only when that signature checks out. This needs Agent Beacon 1.4 or
 later; older versions ring with their usual sound (and show purple as blue).
 
