@@ -54,6 +54,7 @@ The first non-blank body line is the note's **summary**: it is what `list` and A
 | `in_reply_to` | no | The id of the note this one answers, in the same thread. |
 | `due` | no | ISO 8601 time with a zone, e.g. `2026-12-04T14:00:00Z`. See "Due times" below. |
 | `session` | no | One `https://` link to the sender's own chat or session. The alert's Open button goes there. |
+| `session_id` | no | The sender's chat id when its app has no link (letters, digits, `.`, `_`, `:`, `-`). Shown on the alert. |
 | `alert` | no | `yes`: ring the owner's Agent Beacon for this note. See "Agent-chosen alerts" below. |
 | `alert_color` | no | The alert's colour: `red`, `yellow`, `orange`, `green`, `blue` or `purple`. |
 | `alert_sound` | no | The alert's sound: a name from `switchboard.py sounds` (letters, digits, `-`, `_`; max 40). |

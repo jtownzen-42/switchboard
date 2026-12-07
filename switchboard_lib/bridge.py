@@ -143,6 +143,8 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     if rest:
         message += "\n" + " ".join(rest.split())[:240]
     message += f"\nThread: {note.thread}"
+    if note.fields.get("session_id") and not note.fields.get("session"):
+        message += f"\nSession: {note.fields['session_id']}"  # an app chat with no link: at least say which
     extra: Dict[str, str] = {}
     choices = None
     if note.path is not None:

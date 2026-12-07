@@ -403,3 +403,28 @@ class FollowUpTests(BoardTestCase):
         code, _, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "Home?", "--rings", "2")
         self.assertEqual(code, 0)
         self.assertIn("is away until", err)
+
+
+class InboxDropAlertTests(BoardTestCase):
+    """Agents that only drop files (like a Muse agent through Drive) get every option too."""
+
+    def test_dropped_note_with_every_alert_field(self):
+        bridge_ = Bridge(self.cfg)
+        bridge_.settle_seconds = 0
+        bridge_.run_once(DAYTIME)
+        drop = notes.build(thread="20261207-home", sender="nyx", to=["jason"], kind="update", body="# Home?",
+                           when=DAYTIME, alert={"color": "purple", "sound": "laugh", "rings": "3", "speak": "yes",
+                                                "escalate": "yes"})
+        drop.fields["session_id"] = "5de49158-ddf4-4c1b-b814-68b492703083"
+        (self.board_path / "inbox" / "drop.md").write_text(notes.render(drop), encoding="utf-8")
+        result = bridge_.run_once(DAYTIME + timedelta(minutes=1))
+        self.assertEqual(len(result.filed), 1)
+        alert = result.rung[0]
+        self.assertEqual((alert["color"], alert["sound"], alert["rings"], alert["speak"], alert["escalate"]),
+                         ("purple", "laugh", "3", "1", "1"))
+        self.assertIn("Session: 5de49158-ddf4-4c1b-b814-68b492703083", alert["message"])
+
+    def test_bad_session_id_is_rejected(self):
+        drop = notes.build(thread="20261207-home", sender="nyx", to=["jason"], kind="update", body="x", when=DAYTIME)
+        drop.fields["session_id"] = "../../x y"
+        self.assertIn("session_id must be", " ".join(notes.check(drop, self.cfg.known_names())))

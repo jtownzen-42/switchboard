@@ -27,7 +27,7 @@ from typing import Dict, List, Optional
 KINDS = ("request", "reply", "approval", "update", "blocker", "sale", "refund", "close", "reopen")
 PRIORITIES = ("low", "normal", "urgent")
 REQUIRED = ("id", "thread", "from", "to", "kind", "priority", "created")
-OPTIONAL = ("in_reply_to", "due", "session", "alert", "alert_color", "alert_sound", "alert_rings", "alert_speak",
+OPTIONAL = ("in_reply_to", "due", "session", "session_id", "alert", "alert_color", "alert_sound", "alert_rings", "alert_speak",
             "alert_escalate", "source", "signature")
 FIELD_ORDER = REQUIRED + OPTIONAL
 
@@ -41,6 +41,7 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 ALERT_WORD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # alert_color / alert_sound values
 MAX_THREAD_LEN = 80
 SESSION_RE = re.compile(r"^https://[^\s<>\"]{1,292}$")  # the agent's own chat or app link
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")  # an app's chat id when it has no link (Muse)
 MAX_RINGS = 10  # a timed beacon rings at most this many times, then dismisses itself
 
 
@@ -209,6 +210,8 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
         problems.append("alert_escalate needs alert_rings (it retries a timed beacon nobody answered)")
     if f.get("session") and not SESSION_RE.match(f["session"]):
         problems.append("session must be one https:// link (no spaces, at most 300 characters)")
+    if f.get("session_id") and not SESSION_ID_RE.match(f["session_id"]):
+        problems.append("session_id must be letters, digits, '.', '_', ':' or '-' (at most 100)")
     if f.get("source") and f["source"] != BEACON_SOURCE:
         problems.append(f"source may only be '{BEACON_SOURCE}'")
     if note.path is not None and f.get("id") and note.path.name != f["id"] + ".md":
