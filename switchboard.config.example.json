@@ -15,6 +15,7 @@
   },
   "beacon_inbox": "G:\\My Drive\\AgentBeacon\\inbox",
   "backup_dir": "",
+  "sounds_dir": "",
   "keep_daily": 14,
   "keep_weekly": 8,
   "stale_days": 7,

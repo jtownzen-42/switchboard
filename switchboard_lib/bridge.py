@@ -7,6 +7,10 @@ Rules (docs/SPEC.md has the full list):
     urgent note in that hour rings yellow instead. blocker -> yellow. refund -> orange. sale -> green.
     Anything else to the owner -> yellow.
   - Yellow is held during quiet hours and released when they end, minus threads closed meanwhile.
+  - A note with `alert: yes` (posted with --alert, --color or --sound) rings with the colour and
+    sound its sender chose, even if its kind is silent or it isn't addressed to the owner. The same
+    limits apply: red and loud sounds (siren, urgent) at most once per thread per hour, and every
+    colour but red waits out quiet hours. Unknown colours or sounds fall back to the usual ones.
   - Each note rings at most once. On its very first start the bridge remembers everything already
     on the board and rings for none of it.
 
@@ -23,9 +27,9 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
-from . import beacon, config, files, notes, posting, state
+from . import beacon, config, files, notes, posting, sounds, state
 from .board import Board, BoardError, note_files
 from .config import Config
 from .notes import Note, NoteError
@@ -74,6 +78,23 @@ def classify(note: Note, cfg: Config) -> Optional[str]:
     return RING_COLORS.get(note.kind)
 
 
+def ring_style(note: Note, cfg: Config) -> Optional[Tuple[str, str, bool]]:
+    """(colour, Beacon sound, chosen by the sender) for this note, or None to stay silent.
+
+    With no alert fields this is exactly classify(). With them, the sender's colour and sound win;
+    anything unknown falls back to what the note would ring anyway (yellow if it would be silent).
+    """
+    if note.sender == cfg.owner or note.fields.get("source") == notes.BEACON_SOURCE:
+        return None
+    usual = classify(note, cfg)
+    if not note.wants_alert:
+        return (usual, "auto", False) if usual else None
+    color = (note.fields.get("alert_color") or "").strip().lower()
+    if color not in beacon.COLORS:
+        color = usual or "yellow"
+    return color, sounds.beacon_name(note.fields.get("alert_sound", "")), True
+
+
 def alert_signing_text(thread: str, note_file: str, reply_to: str, message: str) -> str:
     """What board_sig covers. Agent Beacon checks it before writing the owner's click to the board,
     so a file dropped in Beacon's inbox by anything else can't point a click at the wrong request."""
@@ -85,7 +106,19 @@ def sign_alert(payload: dict, key: bytes) -> str:
     return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def alert_for(note: Note, color: str, cfg: Config) -> dict:
+def style_signing_text(alert_id: str, color: str, sound: str, message: str) -> str:
+    """What alert_sig covers: the alert's id, colour, sound and text. Beacon plays a sound file only
+    when this checks out, so only the bridge (which applies the red/siren and quiet-hours limits)
+    can choose one, and nobody can swap the colour or sound of an alert after it was signed."""
+    return f"switchboard-alert-style-v1\n{alert_id}\n{color}\n{sound}\n{message}\n"
+
+
+def sign_style(payload: dict, key: bytes) -> str:
+    text = style_signing_text(payload["id"], payload["color"], payload["sound"], payload["message"])
+    return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     rest = note.body.strip().split("\n", 1)[1].strip() if "\n" in note.body.strip() else ""
     message = note.summary
     if rest:
@@ -93,17 +126,20 @@ def alert_for(note: Note, color: str, cfg: Config) -> dict:
     message += f"\nThread: {note.thread}"
     extra: Dict[str, str] = {}
     choices = None
-    if color == "yellow" and note.kind in ("request", "blocker") and note.path is not None:
+    buttons = color == "yellow" or (note.wants_alert and color != "red")
+    if buttons and note.kind in ("request", "blocker") and note.path is not None:
         # Lets the owner answer from the tray. Beacon writes the answer back as a signed note.
         choices = APPROVE_CHOICES
         extra = {"board_thread": note.thread, "board_note": note.path.name,
                  "board_reply_to": note.sender, "board_in_reply_to": note.id}
     payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
                            message=message, open_path=str(note.path) if note.path else "",
-                           choices=choices, extra=extra)
-    key = notes.load_key(cfg.beacon_key_path) if choices else None
+                           choices=choices, extra=extra, sound=sound)
+    key = notes.load_key(cfg.beacon_key_path)
     if key is not None:
-        payload["board_sig"] = sign_alert(payload, key)
+        if choices:
+            payload["board_sig"] = sign_alert(payload, key)
+        payload["alert_sig"] = sign_style(payload, key)
     return payload
 
 
@@ -189,21 +225,27 @@ class Bridge:
                         continue
                     st["broken"].pop(path.stem, None)
                     self._remember_due(note, st)
-                    color = classify(note, self.cfg)
-                    if color is None:
+                    style = ring_style(note, self.cfg)
+                    if style is None:
                         continue
-                    if color == "red":
+                    color, sound, chosen = style
+                    if color == "red" or sound in sounds.LOUD:
                         last_red = notes.parse_time(st["red"].get(note.thread, ""))
                         if last_red and now - last_red < RED_LIMIT:
-                            color = "yellow"  # keeps the tray trustworthy: no red storms from one thread
-                            log.info("urgent again within the hour, ringing yellow: %s", note.id)
+                            # keeps the tray trustworthy: no red or siren storms from one thread
+                            if color == "red":
+                                color = "yellow"
+                            if sound in sounds.LOUD:
+                                sound = "auto"
+                            log.info("red or loud again within the hour, ringing %s: %s", color, note.id)
                         else:
                             st["red"][note.thread] = stamp
-                    payload = alert_for(note, color, self.cfg)
-                    if color == "yellow" and self.cfg.in_quiet_hours(now):
+                    payload = alert_for(note, color, self.cfg, sound)
+                    hold = color == "yellow" or (chosen and color != "red")
+                    if hold and self.cfg.in_quiet_hours(now):
                         st["held"].append({"thread": note.thread, "note": note.id, "alert": payload})
                         result.held.append(payload)
-                        log.info("holding yellow for quiet hours: %s", note.id)
+                        log.info("holding %s for quiet hours: %s", color, note.id)
                     else:
                         self._send(payload, now, dry_run, result.rung)
 

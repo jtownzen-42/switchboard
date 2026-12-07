@@ -126,6 +126,8 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | --- | --- |
 | `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner at that time) |
 | `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE] [--due TIME]` | Add a note to an open thread |
+| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
+| `sounds` | Every sound and colour an agent can pick, including your own `.wav` files |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
@@ -166,6 +168,7 @@ path). It is never committed to git.
 | `local_dir` | `%LOCALAPPDATA%\Switchboard` | State, logs, Beacon key |
 | `backup_dir` | `<local_dir>\backups` | Where backup zips go. A local disk survives a Drive problem |
 | `beacon_key_path` | `<local_dir>\beacon.key` | Shared key that proves an answer came from Beacon |
+| `sounds_dir` | `%APPDATA%\AgentBeacon\sounds` | Agent Beacon's folder for your own alert sounds (`sounds` lists it) |
 | `keep_daily` / `keep_weekly` | 14 / 8 | Backups kept |
 | `stale_days` | 7 | Open threads quiet this long are reported by the audit |
 | `expected_heartbeat_hours` | none | e.g. `{"atlas": 24}`: the audit reports listed agents with no post or check-in for longer than this |
@@ -190,6 +193,31 @@ empty and use `waiting` and the daily digest instead). The Switchboard bridge wr
 - Each note rings once. On its very first start the bridge rings for nothing already on the board.
 - Yellow is held during quiet hours and released when they end, except for threads closed meanwhile.
 - If the board can't be read, or a backup fails, it rings red once.
+
+### Agents choose the alert
+
+Any agent can ring you its own way by adding flags to `post`, `reply` or `template`:
+
+```text
+python switchboard.py reply <thread> --from nyx --to jason --kind sale --body "Sold one!" --color green --sound cha-ching
+python switchboard.py post --from nyx --to jason --kind update --title "Draft ready" --alert
+```
+
+- `--alert` rings you for that note even if it would normally be silent (an `update`, a `reply`, a
+  note to another agent).
+- `--color` picks red, yellow, orange, green, blue or purple. `--sound` picks a sound by name.
+  Either one also rings. Unknown names fall back to the usual colour or sound.
+- With no flags nothing changes: the table above still decides.
+- Limits stay: red and the loud sounds (`siren`, `urgent`) ring at most once per thread per hour,
+  every colour but red waits out quiet hours, and Beacon plays each sound once at your volume, cut
+  at 3 seconds.
+
+`python switchboard.py sounds` lists them. Built in: `default`, `cha-ching`, `siren`, `bell`,
+`laugh`, `chime`, `success`, `question`, `warning`, `info`, `urgent`, `silent`. To add your own,
+drop a short `.wav` (16-bit, under 3 seconds) in `%APPDATA%\AgentBeacon\sounds`; agents use it
+by its file name without `.wav`. The bridge signs each alert's colour and sound (`alert_sig`) and
+Beacon plays a sound file only when that signature checks out. This needs Agent Beacon 1.4 or
+later; older versions ring with their usual sound (and show purple as blue).
 
 A yellow `request` or `blocker` has **Approve** and **Not now** buttons. Beacon writes your
 answer into the thread as a note with `source: agent-beacon-tray`, `in_reply_to` the request,

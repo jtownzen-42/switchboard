@@ -27,7 +27,7 @@ from typing import Dict, List, Optional
 KINDS = ("request", "reply", "approval", "update", "blocker", "sale", "refund", "close", "reopen")
 PRIORITIES = ("low", "normal", "urgent")
 REQUIRED = ("id", "thread", "from", "to", "kind", "priority", "created")
-OPTIONAL = ("in_reply_to", "due", "source", "signature")
+OPTIONAL = ("in_reply_to", "due", "alert", "alert_color", "alert_sound", "source", "signature")
 FIELD_ORDER = REQUIRED + OPTIONAL
 
 BEACON_SOURCE = "agent-beacon-tray"
@@ -37,6 +37,7 @@ MAX_BODY_BYTES = 20_000
 THREAD_RE = re.compile(r"^\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 NOTE_ID_RE = re.compile(r"^\d{8}-\d{6}Z-[a-z][a-z0-9_-]{0,31}-[a-z]+-[0-9a-f]{4}$")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+ALERT_WORD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # alert_color / alert_sound values
 MAX_THREAD_LEN = 80
 
 
@@ -82,6 +83,11 @@ class Note:
     @property
     def due(self) -> Optional[datetime]:
         return parse_time(self.fields.get("due", ""))
+
+    @property
+    def wants_alert(self) -> bool:
+        """The sender asked for a Beacon ring (--alert, --color or --sound)."""
+        return any(self.fields.get(k) for k in ("alert", "alert_color", "alert_sound"))
 
     @property
     def summary(self) -> str:
@@ -185,6 +191,11 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
         problems.append(f"in_reply_to '{f['in_reply_to']}' is not a note id")
     if f.get("due") and parse_time(f["due"]) is None:
         problems.append(f"due '{f['due']}' is not an ISO time with a zone, like 2026-12-04T14:00:00Z")
+    if f.get("alert") and f["alert"] != "yes":
+        problems.append(f"alert '{f['alert']}' may only be 'yes'")
+    for key in ("alert_color", "alert_sound"):
+        if f.get(key) and not ALERT_WORD_RE.match(f[key]):
+            problems.append(f"{key} '{f[key][:40]}' must be a plain name like purple or cha-ching")
     if f.get("source") and f["source"] != BEACON_SOURCE:
         problems.append(f"source may only be '{BEACON_SOURCE}'")
     if note.path is not None and f.get("id") and note.path.name != f["id"] + ".md":
@@ -272,7 +283,8 @@ def slugify(title: str, limit: int = 40) -> str:
 
 
 def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when: datetime,
-          priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None) -> Note:
+          priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None,
+          alert: Optional[Dict[str, str]] = None) -> Note:
     fields = {
         "id": new_id(sender, kind, when),
         "thread": thread,
@@ -286,4 +298,11 @@ def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when
         fields["in_reply_to"] = in_reply_to
     if due is not None:
         fields["due"] = iso(due)
+    if alert:
+        # The sender's own ring: {"color": ..., "sound": ...}, either may be empty.
+        fields["alert"] = "yes"
+        if alert.get("color"):
+            fields["alert_color"] = alert["color"]
+        if alert.get("sound"):
+            fields["alert_sound"] = alert["sound"]
     return Note(fields, body.strip("\n"))

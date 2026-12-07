@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import __version__, config, forms, heartbeat, notes, posting
+from . import __version__, beacon, config, forms, heartbeat, notes, posting, sounds
 from .board import Board, BoardError
 
 OK, ATTENTION, REFUSED = 0, 1, 2
@@ -74,6 +74,25 @@ def due_from(args: argparse.Namespace, cfg: config.Config) -> Optional[datetime]
     return when
 
 
+def alert_from(args: argparse.Namespace, cfg: config.Config) -> Optional[Dict[str, str]]:
+    """--alert / --color / --sound as note fields, or None when the agent gave none of them.
+    An unknown sound is allowed (Beacon falls back to the usual one) but gets a warning."""
+    color = getattr(args, "color", None) or ""
+    raw_sound = getattr(args, "sound", None) or ""
+    if not (getattr(args, "alert", False) or color or raw_sound):
+        return None
+    sound = sounds.clean_name(raw_sound)
+    if raw_sound and not sound:
+        raise Refused(f"--sound '{raw_sound}' is not a sound name; use letters, digits, - or _ "
+                      "(see: python switchboard.py sounds)")
+    if sound == "auto":
+        sound = "default"
+    if sound and not sounds.known(cfg, sound):
+        print(f"Note: no sound called '{sound}' on this PC (see: python switchboard.py sounds); "
+              "Beacon will play the usual sound unless the owner adds it.", file=sys.stderr)
+    return {"color": color, "sound": sound}
+
+
 def cmd_post(args: argparse.Namespace) -> int:
     board = open_board(args)
     kind, body = args.kind, read_body(args)
@@ -83,7 +102,8 @@ def cmd_post(args: argparse.Namespace) -> int:
     elif args.field:
         raise Refused("--field goes with --form (see: python switchboard.py forms)")
     note = posting.post(board, sender=args.sender, to=args.to, kind=kind, title=args.title,
-                        body=body, priority=args.priority, due=due_from(args, board.cfg))
+                        body=body, priority=args.priority, due=due_from(args, board.cfg),
+                        alert=alert_from(args, board.cfg))
     emit(args, note.to_dict(), f"Posted {note.id}\nThread: {note.thread}")
     return OK
 
@@ -95,7 +115,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
         raise Refused("the reply needs a body (--body, or --body-file)")
     note = posting.reply(board, args.thread, sender=args.sender, to=args.to, kind=args.kind, body=body,
                          priority=args.priority, in_reply_to=args.in_reply_to or "",
-                         due=due_from(args, board.cfg))
+                         due=due_from(args, board.cfg), alert=alert_from(args, board.cfg))
     emit(args, note.to_dict(), f"Replied {note.id}\nThread: {note.thread}")
     return OK
 
@@ -180,7 +200,8 @@ def cmd_template(args: argparse.Namespace) -> int:
         title = " ".join((args.title or "").split()) or "One line saying what this is about"
         thread, body = board.new_thread_id(title, now), f"# {title}\n\n{details}"
     note = notes.build(thread=thread, sender=args.sender.lower(), to=posting._recipients(args.to),
-                       kind=kind, body=body, when=now, priority=args.priority, due=due_from(args, board.cfg))
+                       kind=kind, body=body, when=now, priority=args.priority, due=due_from(args, board.cfg),
+                       alert=alert_from(args, board.cfg))
     problems = notes.check(note, board.cfg.known_names(), thread)
     if problems:
         raise Refused("; ".join(problems))
@@ -237,6 +258,32 @@ def cmd_forms(args: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_sounds(args: argparse.Namespace) -> int:
+    cfg = config.load(args.config)
+    found = sounds.available(cfg)
+    folder = sounds.sounds_dir(cfg)
+    lines = ["Sounds for --sound (Beacon plays the colour's usual sound for any other name):", ""]
+    for s in found:
+        if s.source == "built-in":
+            lines.append(f"  {s.name:<12} built in   {s.about}")
+        else:
+            note = f"NOT PLAYABLE: {s.problem}" if s.problem else f"{s.seconds:g} s" + (f", {s.about}" if s.about else "")
+            lines.append(f"  {s.name:<12} your file  {note}")
+    lines.append("")
+    if folder is None:
+        lines.append("Your own sounds: set sounds_dir in the config to Agent Beacon's sounds folder.")
+    elif not folder.is_dir():
+        lines.append(f"Your own sounds: make the folder {folder} and drop .wav files in it (under 3 s).")
+    else:
+        lines.append(f"Your own sounds: drop a .wav (under 3 s) in {folder}; its name without .wav is the sound name.")
+    lines.append("Colours for --color: " + ", ".join(beacon.COLORS))
+    lines.append("Example: python switchboard.py reply <thread> --from nyx --to jason --body \"Sold one!\" "
+                 "--color green --sound cha-ching")
+    emit(args, {"sounds": [s.to_dict() for s in found], "folder": str(folder) if folder else "",
+                "colors": list(beacon.COLORS)}, "\n".join(lines))
+    return OK
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     board = open_board(args)
     thread = board.get(args.thread)
@@ -246,6 +293,9 @@ def cmd_show(args: argparse.Namespace) -> int:
     for n in thread.notes:
         when = board.cfg.local(n.created).strftime("%Y-%m-%d %H:%M") if n.created else "?"
         tag = f" [{n.priority}]" if n.priority == "urgent" else ""
+        if n.wants_alert:
+            tag += " [alert " + "/".join(v for v in (n.fields.get("alert_color"), n.fields.get("alert_sound")) if v) + "]" \
+                if n.fields.get("alert_color") or n.fields.get("alert_sound") else " [alert]"
         parts.append(f"--- {when}  {n.sender} -> {n.fields.get('to', '')}  {n.kind}{tag}  ({n.id})")
         parts.append(n.body)
         parts.append("")
@@ -423,6 +473,17 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--body-file", help="read the note text from this file, or '-' to read piped text")
         p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
         due_option(p)
+        alert_options(p)
+
+    def alert_options(p: argparse.ArgumentParser) -> None:
+        g = p.add_argument_group("ring the owner your way (optional; without these the usual rules apply)")
+        g.add_argument("--alert", action="store_true",
+                       help="ring the owner's Agent Beacon for this note, even if it would normally be silent")
+        g.add_argument("--color", choices=beacon.COLORS,
+                       help="the alert's colour (implies --alert). Red is for real emergencies: at most once "
+                            "per thread per hour, and it is the only colour that rings during quiet hours")
+        g.add_argument("--sound", help="the alert's sound (implies --alert): a name from "
+                                       "'python switchboard.py sounds', like cha-ching, bell, laugh or siren")
 
     def due_option(p: argparse.ArgumentParser) -> None:
         p.add_argument("--due", help="when this is due, on the board's clock (2026-12-04 08:00 or "
@@ -478,6 +539,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--form", choices=list(forms.FORMS), help="lay the body out as a thread template (see: forms)")
     p.add_argument("--priority", default="normal", choices=notes.PRIORITIES)
     due_option(p)
+    alert_options(p)
 
     p = add("heartbeat", cmd_heartbeat, "Check in: rewrite heartbeats/<you>.txt so the owner sees you're alive.")
     p.add_argument("--from", dest="sender", required=True)
@@ -487,6 +549,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("digest", cmd_digest, "What's waiting on you, what closed today, who's quiet. The daily task sends it.")
     p.add_argument("--send", action="store_true", help="also write docs/DIGEST.md and ring Beacon (once a day)")
+
+    add("sounds", cmd_sounds, "List the alert sounds and colours agents can pick with --sound and --color.")
 
     add("forms", cmd_forms, "List the thread templates for post --form and template --form.")
 

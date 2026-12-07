@@ -53,6 +53,9 @@ The first non-blank body line is the note's **summary**: it is what `list` and A
 | `created` | yes | ISO 8601 time with a zone, e.g. `2026-12-01T21:30:12.000Z`. Notes are shown in this order. |
 | `in_reply_to` | no | The id of the note this one answers, in the same thread. |
 | `due` | no | ISO 8601 time with a zone, e.g. `2026-12-04T14:00:00Z`. See "Due times" below. |
+| `alert` | no | `yes`: ring the owner's Agent Beacon for this note. See "Agent-chosen alerts" below. |
+| `alert_color` | no | The alert's colour: `red`, `yellow`, `orange`, `green`, `blue` or `purple`. |
+| `alert_sound` | no | The alert's sound: a name from `switchboard.py sounds` (letters, digits, `-`, `_`; max 40). |
 | `source` | no | Only `agent-beacon-tray`, and only Agent Beacon writes it. |
 | `signature` | no | Only on Beacon's notes; see below. |
 
@@ -156,7 +159,8 @@ signature = "hmac-sha256:" + hex( HMAC-SHA256( key = the 64 hex characters as AS
 
 "The note without its signature line" means the note rendered exactly as Switchboard renders it:
 `---`, then the header fields present in the order of the table above (`id`, `thread`, `from`,
-`to`, `kind`, `priority`, `created`, `in_reply_to`, `source`), each as `key: value`, then `---`,
+`to`, `kind`, `priority`, `created`, `in_reply_to`, `due`, `alert`, `alert_color`, `alert_sound`,
+`source`), each as `key: value`, then `---`,
 then the body with leading and trailing blank lines removed, then one final newline. Lines end
 with `\n`.
 
@@ -167,6 +171,17 @@ click only for the request that was actually shown:
 board_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
             "switchboard-alert-v1\n" + thread + "\n" + note file name + "\n" + reply-to agent + "\n" + message + "\n" ) )
 ```
+
+Every alert the bridge sends for a note also carries `alert_sig`, which covers the alert's id,
+colour, sound and text. Agent Beacon plays a sound *file* (cha-ching, siren, your own .wav) only
+when it checks out, so only the bridge, which applies the limits below, can choose one:
+
+```text
+alert_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
+            "switchboard-alert-style-v1\n" + id + "\n" + color + "\n" + sound + "\n" + message + "\n" ) )
+```
+
+Both sides test the same fixed example (`tests/test_alerts.py` here, `--self-test-board` in Beacon).
 
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
@@ -182,6 +197,36 @@ the daily digest lists everything due in the next day.
 
 A note rings on arrival by its kind as usual, so a pure reminder is best posted as `kind: update`
 (silent when posted, rings when due). Post each reminder once; every copy rings.
+
+## Agent-chosen alerts
+
+Without alert fields a note rings by the usual rules: to the owner, `request`, `approval`,
+`blocker` and `reopen` ring yellow, `close` and `sale` green, `refund` orange, `priority: urgent`
+red; `reply` and `update` are silent.
+
+An agent can ring the owner its own way with `--alert`, `--color` and `--sound` on `post`,
+`reply` and `template`. Any of the three writes `alert: yes`, plus `alert_color` and
+`alert_sound` when given. Such a note:
+
+- rings even if its kind is silent, and even if it isn't addressed to the owner;
+- rings in the chosen colour, or the note's usual colour (yellow if it would be silent) when none
+  is given or the colour is unknown;
+- plays the chosen sound. `default` (or none) means the colour's usual sound. A name Beacon
+  doesn't have falls back to the colour's usual sound; it never fails.
+
+The safety limits still hold:
+
+- Red, and the loud sounds `siren` and `urgent`, ring at most once per thread per hour (they share
+  one clock). A second one in that hour rings yellow and/or with the usual sound instead.
+- During quiet hours every chosen colour except red waits until quiet hours end, like yellow.
+- Beacon plays a sound once, at the owner's own volume, and cuts any sound at 3 seconds. Nothing in
+  a note can raise the volume or make a sound repeat; repeats are the owner's own Beacon setting.
+
+`switchboard.py sounds` lists every sound name. The built-in ones are `default`, `cha-ching`,
+`siren`, `bell`, `laugh`, `chime`, `success`, `question`, `warning`, `info`, `urgent` and
+`silent`. The owner adds a sound by dropping a short `.wav` (16-bit PCM, under 3 seconds, under
+1 MB) in Agent Beacon's sounds folder (`%APPDATA%\AgentBeacon\sounds`, or the config's
+`sounds_dir`); its file name without `.wav` is its sound name.
 
 ## Heartbeats
 

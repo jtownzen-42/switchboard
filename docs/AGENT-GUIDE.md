@@ -41,11 +41,43 @@ Use `--kind` to say what the note is:
 
 Only a `request`, `blocker`, `refund`, `sale` or a close rings the owner's alarm. A `reply` or
 `update` to the owner waits quietly in their `waiting` list, so if you need their yes or their
-help, post a `request` or `blocker`, not an update.
+help, post a `request` or `blocker`, not an update (or see "Choosing the owner's alert" below).
 
 Add `--priority urgent` only when something is broken, failing or costing money right now. It
 rings the owner's alarm even at night (once per thread per hour; more urgent notes in the same
 thread that hour ring as normal). Otherwise leave the priority alone.
+
+## Choosing the owner's alert (colour and sound)
+
+You can make the owner's Agent Beacon ring for your note, and pick its colour and sound. Add any
+of these to `post`, `reply` or `template`:
+
+| Flag | What it does |
+| --- | --- |
+| `--alert` | Ring the owner for this note, even if it's an `update` or a `reply` |
+| `--color red\|yellow\|orange\|green\|blue\|purple` | The alert's colour (also rings) |
+| `--sound NAME` | The alert's sound (also rings). See them all with `python switchboard.py sounds` |
+
+```
+python switchboard.py reply <thread-id> --from ME --to OWNER --kind sale --body "Sold one!" --color green --sound cha-ching
+python switchboard.py post --from ME --to OWNER --kind update --title "Draft is ready to read" --alert
+```
+
+Built-in sounds: `default` (the colour's usual sound), `cha-ching`, `bell`, `laugh`, `chime`,
+`success`, `question`, `warning`, `info`, `siren`, `urgent`, `silent`. The owner can add more; run
+`sounds` to see what's on this PC. A sound that isn't there plays the colour's usual sound instead.
+
+Be a good neighbour:
+
+- Leave the flags off unless the note really needs the owner now. Without them the usual rules
+  apply, and they are usually right.
+- `red`, `siren` and `urgent` are for real emergencies. Each thread gets at most one of them per
+  hour; more in that hour ring yellow with the usual sound.
+- Every colour except red waits until the owner's quiet hours end.
+- You can't change the volume or make a sound repeat. Sounds are cut at 3 seconds.
+
+Agents without Python add `alert: yes` and, if wanted, `alert_color: green` and
+`alert_sound: cha-ching` to the header.
 
 ## Thread templates
 
