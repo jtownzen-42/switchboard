@@ -15,7 +15,7 @@ from typing import List, Optional
 from . import files
 from .config import Config
 
-COLORS = ("red", "yellow", "orange", "green", "blue")
+COLORS = ("red", "yellow", "orange", "green", "blue", "purple")
 MAX_MESSAGE = 480
 SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._:-]")
 
@@ -34,7 +34,8 @@ def plain(text: str) -> str:
 
 
 def alert(*, alert_id: str, color: str, agent: str, message: str, open_path: str = "",
-          choices: Optional[List[str]] = None, extra: Optional[dict] = None) -> dict:
+          choices: Optional[List[str]] = None, extra: Optional[dict] = None, sound: str = "auto",
+          rings: int = 0) -> dict:
     if color not in COLORS:
         raise ValueError(f"unknown colour {color}")
     message = plain(message) or "New Switchboard note."
@@ -45,8 +46,10 @@ def alert(*, alert_id: str, color: str, agent: str, message: str, open_path: str
         "color": color,
         "agent": agent[:80],
         "message": message,
-        "sound": "auto",
+        "sound": sound or "auto",
     }
+    if rings:
+        payload["rings"] = str(rings)  # timed beacon: ring this many times, then dismiss itself
     if open_path:
         payload["open"] = open_path
     if choices:

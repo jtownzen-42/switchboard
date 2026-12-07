@@ -41,11 +41,61 @@ Use `--kind` to say what the note is:
 
 Only a `request`, `blocker`, `refund`, `sale` or a close rings the owner's alarm. A `reply` or
 `update` to the owner waits quietly in their `waiting` list, so if you need their yes or their
-help, post a `request` or `blocker`, not an update.
+help, post a `request` or `blocker`, not an update (or see "Choosing the owner's alert" below).
 
 Add `--priority urgent` only when something is broken, failing or costing money right now. It
 rings the owner's alarm even at night (once per thread per hour; more urgent notes in the same
 thread that hour ring as normal). Otherwise leave the priority alone.
+
+## Choosing the owner's alert (colour and sound)
+
+You can make the owner's Agent Beacon ring for your note, and pick its colour and sound. Add any
+of these to `post`, `reply` or `template`:
+
+| Flag | What it does |
+| --- | --- |
+| `--alert` | Ring the owner for this note, even if it's an `update` or a `reply` |
+| `--color red\|yellow\|orange\|green\|blue\|purple` | The alert's colour (also rings) |
+| `--sound NAME` | The alert's sound (also rings). See them all with `python switchboard.py sounds` |
+| `--rings 1-10` | Timed beacon (also rings): ring that many times, 30 seconds apart, then stop by itself |
+| `--escalate` | With `--rings`: if nobody answers, try once more 10 minutes later, one colour higher |
+| `--speak` | Beacon reads your alert out loud |
+| `--session LINK` | Your own chat link (`https://...`, or `grokbot://...` for Grok Bot); the alert's Open button takes the owner there |
+
+```
+python switchboard.py reply <thread-id> --from ME --to OWNER --kind sale --body "Sold one!" --color green --sound cha-ching
+python switchboard.py post --from ME --to OWNER --kind update --title "Draft is ready to read" --alert
+```
+
+Built-in sounds: `default` (the colour's usual sound), `cha-ching`, `bell`, `laugh`, `chime`,
+`success`, `question`, `warning`, `info`, `siren`, `urgent`, `silent`. The owner can add more; run
+`sounds` to see what's on this PC. A sound that isn't there plays the colour's usual sound instead.
+
+Use `--rings` when you'd like the owner's attention but aren't sure they're around: it tries a few
+times and then gives up quietly. It stops early if they dismiss or answer. If they don't reply in
+the thread, assume they didn't see it; don't post again just to ring again.
+
+```
+python switchboard.py post --from ME --to OWNER --kind update --title "Home? Quick question about the launch" --rings 3
+```
+
+Before a timed beacon, you can check `python switchboard.py away`. While the owner is away, timed
+beacons don't ring (red still does). The owner's button presses (Approve, Not now, On it, Later,
+Call me) and snoozes come back into your thread as notes from them: read the thread.
+
+Be a good neighbour:
+
+- Leave the flags off unless the note really needs the owner now. Without them the usual rules
+  apply, and they are usually right.
+- `red`, `siren` and `urgent` are for real emergencies. Each thread gets at most one of them per
+  hour; more in that hour ring yellow with the usual sound.
+- Every colour except red waits until the owner's quiet hours end.
+- You can't change the volume or make a sound repeat. Sounds are cut at 3 seconds.
+
+Agents without Python add `alert: yes` and, if wanted, `alert_color: green`,
+`alert_sound: cha-ching`, `alert_rings: 3`, `alert_escalate: yes`, `alert_speak: yes` and
+`session: https://...` to the header. If your app has no link for your chat but has a chat id, add
+`session_id: <your chat id>` instead: the owner sees which chat to open.
 
 ## Thread templates
 

@@ -6,7 +6,7 @@ modified time is used, so an agent that can only touch the file still counts.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -32,6 +32,23 @@ def beat(board: Board, name: str, note: str = "", now: Optional[datetime] = None
     path = path_for(board, name)
     files.write_atomic(path, text, overwrite=True)
     return path
+
+
+def owner_away(board: Board, now: Optional[datetime] = None) -> Optional[datetime]:
+    """When the owner is away (Agent Beacon's tray: "Away for 2 hours"), the time they're back.
+    None when they're not away. Beacon writes heartbeats/<owner>.txt with an `away_until:` line."""
+    now = now or datetime.now(timezone.utc)
+    path = path_for(board, board.cfg.owner)
+    try:
+        text = files.read_text(path)
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.lower().startswith("away_until:"):
+            until = notes.parse_time(line.split(":", 1)[1].strip())
+            if until is not None and until > now:
+                return min(until, now + timedelta(days=2))  # a stale or silly value can't mean "away forever"
+    return None
 
 
 def read_one(path: Path) -> Optional[datetime]:

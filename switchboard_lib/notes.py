@@ -27,7 +27,8 @@ from typing import Dict, List, Optional
 KINDS = ("request", "reply", "approval", "update", "blocker", "sale", "refund", "close", "reopen")
 PRIORITIES = ("low", "normal", "urgent")
 REQUIRED = ("id", "thread", "from", "to", "kind", "priority", "created")
-OPTIONAL = ("in_reply_to", "due", "source", "signature")
+OPTIONAL = ("in_reply_to", "due", "session", "session_id", "alert", "alert_color", "alert_sound", "alert_rings", "alert_speak",
+            "alert_escalate", "source", "signature")
 FIELD_ORDER = REQUIRED + OPTIONAL
 
 BEACON_SOURCE = "agent-beacon-tray"
@@ -37,7 +38,14 @@ MAX_BODY_BYTES = 20_000
 THREAD_RE = re.compile(r"^\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 NOTE_ID_RE = re.compile(r"^\d{8}-\d{6}Z-[a-z][a-z0-9_-]{0,31}-[a-z]+-[0-9a-f]{4}$")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+ALERT_WORD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # alert_color / alert_sound values
 MAX_THREAD_LEN = 80
+# The agent's own chat link: https, or a desktop-app link from this short list (Agent Beacon opens
+# only these too), so a note can never point the Open button at some other program.
+APP_SCHEMES = ("grokbot",)
+SESSION_RE = re.compile(r"^(?:https://[^\s<>\"]{1,292}|(?:" + "|".join(APP_SCHEMES) + r")://[A-Za-z0-9/?=&._~%:-]{1,300})$")
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")  # an app's chat id when it has no link (Muse)
+MAX_RINGS = 10  # a timed beacon rings at most this many times, then dismisses itself
 
 
 class NoteError(ValueError):
@@ -82,6 +90,12 @@ class Note:
     @property
     def due(self) -> Optional[datetime]:
         return parse_time(self.fields.get("due", ""))
+
+    @property
+    def wants_alert(self) -> bool:
+        """The sender asked for a Beacon ring (--alert, --color or --sound)."""
+        return any(self.fields.get(k) for k in ("alert", "alert_color", "alert_sound", "alert_rings", "alert_speak",
+                                                "alert_escalate"))
 
     @property
     def summary(self) -> str:
@@ -185,6 +199,23 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
         problems.append(f"in_reply_to '{f['in_reply_to']}' is not a note id")
     if f.get("due") and parse_time(f["due"]) is None:
         problems.append(f"due '{f['due']}' is not an ISO time with a zone, like 2026-12-04T14:00:00Z")
+    if f.get("alert") and f["alert"] != "yes":
+        problems.append(f"alert '{f['alert']}' may only be 'yes'")
+    for key in ("alert_color", "alert_sound"):
+        if f.get(key) and not ALERT_WORD_RE.match(f[key]):
+            problems.append(f"{key} '{f[key][:40]}' must be a plain name like purple or cha-ching")
+    if f.get("alert_rings") and f["alert_rings"] not in [str(n) for n in range(1, MAX_RINGS + 1)]:
+        problems.append(f"alert_rings '{f['alert_rings'][:10]}' must be a whole number from 1 to {MAX_RINGS}")
+    for key in ("alert_speak", "alert_escalate"):
+        if f.get(key) and f[key] != "yes":
+            problems.append(f"{key} '{f[key][:20]}' may only be 'yes'")
+    if f.get("alert_escalate") and not f.get("alert_rings"):
+        problems.append("alert_escalate needs alert_rings (it retries a timed beacon nobody answered)")
+    if f.get("session") and not valid_session(f["session"]):
+        problems.append("session must be one https:// link or app link (" + ", ".join(s + "://" for s in APP_SCHEMES)
+                        + "), no spaces, at most 300 characters")
+    if f.get("session_id") and not SESSION_ID_RE.match(f["session_id"]):
+        problems.append("session_id must be letters, digits, '.', '_', ':' or '-' (at most 100)")
     if f.get("source") and f["source"] != BEACON_SOURCE:
         problems.append(f"source may only be '{BEACON_SOURCE}'")
     if note.path is not None and f.get("id") and note.path.name != f["id"] + ".md":
@@ -194,6 +225,11 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
     if len(note.body.encode("utf-8")) > MAX_BODY_BYTES:
         problems.append(f"the body is over {MAX_BODY_BYTES // 1000} KB")
     return problems
+
+
+def valid_session(link: str) -> bool:
+    """An https link, or an app link with a listed scheme and plain characters (no '..')."""
+    return bool(SESSION_RE.match(link)) and (link.startswith("https://") or ".." not in link)
 
 
 def valid_thread_id(value: str) -> bool:
@@ -272,7 +308,8 @@ def slugify(title: str, limit: int = 40) -> str:
 
 
 def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when: datetime,
-          priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None) -> Note:
+          priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None,
+          alert: Optional[Dict[str, str]] = None, session: str = "") -> Note:
     fields = {
         "id": new_id(sender, kind, when),
         "thread": thread,
@@ -286,4 +323,18 @@ def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when
         fields["in_reply_to"] = in_reply_to
     if due is not None:
         fields["due"] = iso(due)
+    if session:
+        fields["session"] = session
+    if alert:
+        # The sender's own ring: {"color": ..., "sound": ...}, either may be empty.
+        fields["alert"] = "yes"
+        if alert.get("color"):
+            fields["alert_color"] = alert["color"]
+        if alert.get("sound"):
+            fields["alert_sound"] = alert["sound"]
+        if alert.get("rings"):
+            fields["alert_rings"] = str(alert["rings"])
+        for key in ("speak", "escalate"):
+            if alert.get(key):
+                fields[f"alert_{key}"] = "yes"
     return Note(fields, body.strip("\n"))

@@ -35,6 +35,8 @@ class Config:
     local_dir: Path = field(default_factory=lambda: default_local_dir())
     backup_dir: Optional[Path] = None
     beacon_key_path: Optional[Path] = None
+    sounds_dir: Optional[Path] = None
+    agent_sessions: Dict[str, str] = field(default_factory=dict)
     keep_daily: int = 14
     keep_weekly: int = 8
     stale_days: float = 7
@@ -213,6 +215,19 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
             raise ConfigError(f"expected_heartbeat_hours for '{agent}' must be a number above 0.")
         heartbeat[agent] = float(hours)
 
+    sessions_raw = raw.get("agent_sessions") or {}
+    if not isinstance(sessions_raw, dict):
+        raise ConfigError("Config 'agent_sessions' must map agent names to https links, like {\"claude\": \"https://claude.ai\"}.")
+    agent_sessions: Dict[str, str] = {}
+    for agent, link in sessions_raw.items():
+        agent = name(agent, "agent_sessions")
+        if agent not in agents:
+            raise ConfigError(f"agent_sessions names '{agent}', who is not in 'agents'.")
+        from .notes import valid_session
+        if not isinstance(link, str) or not valid_session(link):
+            raise ConfigError(f"agent_sessions for '{agent}' must be one https:// or grokbot:// link.")
+        agent_sessions[agent] = link
+
     local_dir = path_or_none("local_dir") or default_local_dir()
     cfg = Config(
         board_path=as_path(need("board_path")),
@@ -226,6 +241,8 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
         local_dir=local_dir,
         backup_dir=path_or_none("backup_dir"),
         beacon_key_path=path_or_none("beacon_key_path"),
+        sounds_dir=path_or_none("sounds_dir"),
+        agent_sessions=agent_sessions,
         keep_daily=int(number("keep_daily", 14)),
         keep_weekly=int(number("keep_weekly", 8)),
         stale_days=number("stale_days", 7),

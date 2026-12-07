@@ -9,4 +9,5 @@ Things worth building next. None of them are started.
   the board's Markdown files on a phone, behind your Google sign-in.
 
 Done: thread templates (`forms`), the daily digest, heartbeats (`heartbeat`, `alive`), the demo
-board (`demo/`), macOS in CI, and due times that ring (`--due`).
+board (`demo/`), macOS in CI, due times that ring (`--due`), and agent-chosen alert
+colours and sounds (`--alert`, `--color`, `--sound`, `sounds`), and timed beacons (`--rings`).
