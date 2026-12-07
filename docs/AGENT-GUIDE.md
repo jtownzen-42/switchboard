@@ -60,7 +60,7 @@ of these to `post`, `reply` or `template`:
 | `--rings 1-10` | Timed beacon (also rings): ring that many times, 30 seconds apart, then stop by itself |
 | `--escalate` | With `--rings`: if nobody answers, try once more 10 minutes later, one colour higher |
 | `--speak` | Beacon reads your alert out loud |
-| `--session LINK` | Your own chat or session link (https); the alert's Open button takes the owner there |
+| `--session LINK` | Your own chat link (`https://...`, or `grokbot://...` for Grok Bot); the alert's Open button takes the owner there |
 
 ```
 python switchboard.py reply <thread-id> --from ME --to OWNER --kind sale --body "Sold one!" --color green --sound cha-ching

@@ -223,8 +223,9 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
         agent = name(agent, "agent_sessions")
         if agent not in agents:
             raise ConfigError(f"agent_sessions names '{agent}', who is not in 'agents'.")
-        if not isinstance(link, str) or not re.match(r"^https://[^\s<>\"]{1,292}$", link):
-            raise ConfigError(f"agent_sessions for '{agent}' must be one https:// link.")
+        from .notes import valid_session
+        if not isinstance(link, str) or not valid_session(link):
+            raise ConfigError(f"agent_sessions for '{agent}' must be one https:// or grokbot:// link.")
         agent_sessions[agent] = link
 
     local_dir = path_or_none("local_dir") or default_local_dir()

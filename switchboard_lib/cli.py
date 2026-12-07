@@ -107,8 +107,9 @@ def alert_from(args: argparse.Namespace, cfg: config.Config) -> Optional[Dict[st
 
 def session_from(args: argparse.Namespace, cfg: config.Config) -> str:
     link = (getattr(args, "session", None) or "").strip()
-    if link and not notes.SESSION_RE.match(link):
-        raise Refused(f"--session must be one https:// link, like your chat's address (got '{link[:60]}')")
+    if link and not notes.valid_session(link):
+        raise Refused(f"--session must be one https:// link or app link ({', '.join(s + '://' for s in notes.APP_SCHEMES)}), "
+                      f"like your chat's address (got '{link[:60]}')")
     return link
 
 

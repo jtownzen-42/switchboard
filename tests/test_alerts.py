@@ -428,3 +428,18 @@ class InboxDropAlertTests(BoardTestCase):
         drop = notes.build(thread="20261207-home", sender="nyx", to=["jason"], kind="update", body="x", when=DAYTIME)
         drop.fields["session_id"] = "../../x y"
         self.assertIn("session_id must be", " ".join(notes.check(drop, self.cfg.known_names())))
+
+
+class AppLinkTests(BoardTestCase):
+    def test_grokbot_links_are_sessions(self):
+        link = "grokbot://app/v1/agent?id=f3e7bb21-6584-4cf0-8b6a-39f63a88c220"
+        code, data = self.run_json("post", "--from", "martha", "--to", "jason", "--title", "x", "--session", link)
+        self.assertEqual((code, data["session"]), (0, link))
+        self.write_config(agent_sessions={"martha": link})
+        self.assertEqual(self.cfg.agent_sessions["martha"], link)
+
+    def test_other_schemes_and_tricks_are_refused(self):
+        for bad in ("ms-settings://x", "calc://x", "grokbot://app/../x", 'grokbot://app?id=1" --evil', "file:///C:/x.exe"):
+            with self.subTest(bad=bad):
+                code, _, _ = self.run_cli("post", "--from", "martha", "--to", "jason", "--title", "x", "--session", bad)
+                self.assertEqual(code, 2)

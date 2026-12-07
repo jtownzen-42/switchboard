@@ -40,7 +40,10 @@ NOTE_ID_RE = re.compile(r"^\d{8}-\d{6}Z-[a-z][a-z0-9_-]{0,31}-[a-z]+-[0-9a-f]{4}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 ALERT_WORD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # alert_color / alert_sound values
 MAX_THREAD_LEN = 80
-SESSION_RE = re.compile(r"^https://[^\s<>\"]{1,292}$")  # the agent's own chat or app link
+# The agent's own chat link: https, or a desktop-app link from this short list (Agent Beacon opens
+# only these too), so a note can never point the Open button at some other program.
+APP_SCHEMES = ("grokbot",)
+SESSION_RE = re.compile(r"^(?:https://[^\s<>\"]{1,292}|(?:" + "|".join(APP_SCHEMES) + r")://[A-Za-z0-9/?=&._~%:-]{1,300})$")
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")  # an app's chat id when it has no link (Muse)
 MAX_RINGS = 10  # a timed beacon rings at most this many times, then dismisses itself
 
@@ -208,8 +211,9 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
             problems.append(f"{key} '{f[key][:20]}' may only be 'yes'")
     if f.get("alert_escalate") and not f.get("alert_rings"):
         problems.append("alert_escalate needs alert_rings (it retries a timed beacon nobody answered)")
-    if f.get("session") and not SESSION_RE.match(f["session"]):
-        problems.append("session must be one https:// link (no spaces, at most 300 characters)")
+    if f.get("session") and not valid_session(f["session"]):
+        problems.append("session must be one https:// link or app link (" + ", ".join(s + "://" for s in APP_SCHEMES)
+                        + "), no spaces, at most 300 characters")
     if f.get("session_id") and not SESSION_ID_RE.match(f["session_id"]):
         problems.append("session_id must be letters, digits, '.', '_', ':' or '-' (at most 100)")
     if f.get("source") and f["source"] != BEACON_SOURCE:
@@ -221,6 +225,11 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
     if len(note.body.encode("utf-8")) > MAX_BODY_BYTES:
         problems.append(f"the body is over {MAX_BODY_BYTES // 1000} KB")
     return problems
+
+
+def valid_session(link: str) -> bool:
+    """An https link, or an app link with a listed scheme and plain characters (no '..')."""
+    return bool(SESSION_RE.match(link)) and (link.startswith("https://") or ".." not in link)
 
 
 def valid_thread_id(value: str) -> bool:
