@@ -133,7 +133,7 @@ class AlertRingTests(BoardTestCase):
 
     def test_request_with_chosen_colour_keeps_the_buttons(self):
         self.post({"color": "purple", "sound": ""})
-        self.assertEqual(self.bridge.run_once(DAYTIME).rung[0]["choices"], ["Approve", "Not now"])
+        self.assertEqual(self.bridge.run_once(DAYTIME).rung[0]["choices"], ["Approve", "Not now", "Call me"])
 
     def test_chosen_red_counts_toward_once_per_hour(self):
         note = self.post({"color": "red", "sound": ""}, kind="update")
@@ -198,9 +198,9 @@ class AlertRingTests(BoardTestCase):
                    "message": "Sold one!\nThread: 20261201-ship-ebook"}
         # Agent Beacon's --self-test-board checks the same values (SwitchboardReplyWriter.StyleSignatureOk).
         self.assertEqual(bridge.sign_style(payload, key),
-                         "hmac-sha256:988e2bc5b869151b93c1cd52d229793078d29f8f3a5cb97a1b49a6ac6264774d")  # secret-scan: ignore (public test vector)
-        self.assertEqual(bridge.sign_style(dict(payload, rings="3"), key),
-                         "hmac-sha256:d46074f0c65fefce04e7fdd95ee4ad86c01cb79f943a0a203694915ecd878c4f")  # secret-scan: ignore (public test vector)
+                         "hmac-sha256:78e38ac9531c9572bb87526d63a2a2d0ef1c31541e7bf85c577463a6d30ddcb0")  # secret-scan: ignore (public test vector)
+        self.assertEqual(bridge.sign_style(dict(payload, rings="3", speak="1", escalate="1"), key),
+                         "hmac-sha256:e2a0bb0d19c6ab7623744cc1e7bdeda0c10db2d1f4415c2fe2039c64280ca01b")  # secret-scan: ignore (public test vector)
 
 
 class TimedBeaconTests(BoardTestCase):
@@ -311,3 +311,95 @@ class SoundListTests(BoardTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FollowUpTests(BoardTestCase):
+    """Session links, quick replies, spoken alerts, escalation and the owner's away mode."""
+
+    def setUp(self):
+        super().setUp()
+        self.bridge = Bridge(self.cfg)
+        self.bridge.settle_seconds = 0
+        self.bridge.run_once(DAYTIME)
+
+    def ring(self, when=DAYTIME):
+        return self.bridge.run_once(when).rung
+
+    def test_session_link_is_the_open_button(self):
+        code, data = self.run_json("post", "--from", "claude", "--to", "jason", "--title", "Ship it",
+                                   "--session", "https://claude.ai/code/session_abc")
+        self.assertEqual((code, data["session"]), (0, "https://claude.ai/code/session_abc"))
+        self.assertEqual(self.ring()[0]["open"], "https://claude.ai/code/session_abc")
+
+    def test_without_a_session_the_button_opens_the_note(self):
+        note = posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Ship it")
+        opened = self.ring()[0]["open"]
+        self.assertTrue(opened.endswith(f"{note.id}.md"), opened)
+
+    def test_config_gives_each_agent_a_default_session(self):
+        self.write_config(agent_sessions={"gemini": "https://gemini.google.com/app"})
+        self.bridge = Bridge(self.cfg)
+        self.bridge.settle_seconds = 0
+        posting.post(self.board, sender="gemini", to=["jason"], kind="request", title="Ship it")
+        self.assertEqual(self.ring()[0]["open"], "https://gemini.google.com/app")
+
+    def test_bad_session_links_are_refused(self):
+        code, _, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x",
+                                    "--session", "file:///C:/evil.exe")
+        self.assertEqual(code, 2)
+        self.assertIn("https://", err)
+        with self.assertRaises(Exception):
+            self.write_config(agent_sessions={"nyx": "http://plain.example"})
+
+    def test_quick_replies_on_every_note_alert(self):
+        posting.post(self.board, sender="nyx", to=["jason"], kind="sale", title="Sold one")
+        alert = self.ring()[0]
+        self.assertEqual(alert["choices"], ["On it", "Later", "Call me"])
+        self.assertEqual(alert["board_reply_to"], "nyx")
+
+    def test_speak_and_escalate(self):
+        code, data = self.run_json("post", "--from", "nyx", "--to", "jason", "--kind", "update", "--title", "Home?",
+                                   "--rings", "3", "--escalate", "--speak")
+        self.assertEqual((data["alert_speak"], data["alert_escalate"]), ("yes", "yes"))
+        alert = self.ring()[0]
+        self.assertEqual((alert["speak"], alert["escalate"], alert["rings"]), ("1", "1", "3"))
+
+    def test_escalate_needs_rings(self):
+        code, _, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x", "--escalate")
+        self.assertEqual(code, 2)
+        self.assertIn("--rings", err)
+        note = notes.build(thread="20261201-x", sender="nyx", to=["jason"], kind="update", body="hi",
+                           when=DAYTIME, alert={"escalate": "yes"})
+        self.assertIn("alert_escalate needs alert_rings", " ".join(notes.check(note, self.cfg.known_names())))
+
+    def set_away(self, until):
+        self.board.heartbeats_dir.mkdir(parents=True, exist_ok=True)
+        (self.board.heartbeats_dir / "jason.txt").write_text(
+            f"owner: jason\naway_until: {notes.iso(until)}\n", encoding="utf-8")
+
+    def test_away_skips_timed_beacons_but_not_red(self):
+        self.set_away(DAYTIME + timedelta(hours=2))
+        posting.post(self.board, sender="nyx", to=["jason"], kind="update", title="Home?", alert={"rings": "3"})
+        posting.post(self.board, sender="nyx", to=["jason"], kind="update", title="Fire",
+                     alert={"color": "red", "rings": "3"})
+        posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Plain ask")
+        result = self.bridge.run_once(DAYTIME)
+        self.assertEqual(len(result.skipped), 1)
+        self.assertEqual(sorted(r["color"] for r in result.rung), ["red", "yellow"])
+        self.assertEqual(sum(1 for r in result.rung if "rings" in r), 1)
+
+    def test_away_ends_by_itself(self):
+        self.set_away(DAYTIME - timedelta(minutes=1))
+        posting.post(self.board, sender="nyx", to=["jason"], kind="update", title="Home?", alert={"rings": "3"})
+        self.assertEqual(len(self.ring()), 1)
+
+    def test_away_command_and_warning(self):
+        code, data = self.run_json("away")
+        self.assertEqual((code, data["away"]), (0, False))
+        from datetime import datetime, timezone
+        self.set_away(datetime.now(timezone.utc) + timedelta(hours=2))
+        code, data = self.run_json("away")
+        self.assertTrue(data["away"])
+        code, _, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "Home?", "--rings", "2")
+        self.assertEqual(code, 0)
+        self.assertIn("is away until", err)

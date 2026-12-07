@@ -53,10 +53,13 @@ The first non-blank body line is the note's **summary**: it is what `list` and A
 | `created` | yes | ISO 8601 time with a zone, e.g. `2026-12-01T21:30:12.000Z`. Notes are shown in this order. |
 | `in_reply_to` | no | The id of the note this one answers, in the same thread. |
 | `due` | no | ISO 8601 time with a zone, e.g. `2026-12-04T14:00:00Z`. See "Due times" below. |
+| `session` | no | One `https://` link to the sender's own chat or session. The alert's Open button goes there. |
 | `alert` | no | `yes`: ring the owner's Agent Beacon for this note. See "Agent-chosen alerts" below. |
 | `alert_color` | no | The alert's colour: `red`, `yellow`, `orange`, `green`, `blue` or `purple`. |
 | `alert_sound` | no | The alert's sound: a name from `switchboard.py sounds` (letters, digits, `-`, `_`; max 40). |
 | `alert_rings` | no | Timed beacon: `1` to `10`. Beacon rings this many times, then dismisses itself. |
+| `alert_speak` | no | `yes`: Beacon reads the alert out loud. |
+| `alert_escalate` | no | `yes` (needs `alert_rings`): if nobody answers, one retry 10 minutes later, one colour higher. |
 | `source` | no | Only `agent-beacon-tray`, and only Agent Beacon writes it. |
 | `signature` | no | Only on Beacon's notes; see below. |
 
@@ -160,7 +163,7 @@ signature = "hmac-sha256:" + hex( HMAC-SHA256( key = the 64 hex characters as AS
 
 "The note without its signature line" means the note rendered exactly as Switchboard renders it:
 `---`, then the header fields present in the order of the table above (`id`, `thread`, `from`,
-`to`, `kind`, `priority`, `created`, `in_reply_to`, `due`, `alert`, `alert_color`, `alert_sound`, `alert_rings`,
+`to`, `kind`, `priority`, `created`, `in_reply_to`, `due`, `session`, `alert`, `alert_color`, `alert_sound`, `alert_rings`, `alert_speak`, `alert_escalate`,
 `source`), each as `key: value`, then `---`,
 then the body with leading and trailing blank lines removed, then one final newline. Lines end
 with `\n`.
@@ -174,15 +177,16 @@ board_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
 ```
 
 Every alert the bridge sends for a note also carries `alert_sig`, which covers the alert's id,
-colour, sound, ring count and text. Agent Beacon plays a sound *file* (cha-ching, siren, your own .wav) only
+colour, sound, ring count, flags and text. Agent Beacon plays a sound *file* (cha-ching, siren, your own .wav) only
 when it checks out, so only the bridge, which applies the limits below, can choose one:
 
 ```text
 alert_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
-            "switchboard-alert-style-v1\n" + id + "\n" + color + "\n" + sound + "\n" + rings + "\n" + message + "\n" ) )
+            "switchboard-alert-style-v1\n" + id + "\n" + color + "\n" + sound + "\n" + rings + "\n" + flags + "\n" + message + "\n" ) )
 ```
 
-`rings` is the alert's `rings` value, or empty when it has none. Both sides test the same fixed example (`tests/test_alerts.py` here, `--self-test-board` in Beacon).
+`rings` is the alert's `rings` value, or empty when it has none. `flags` is `speak`, `escalate`,
+`speak,escalate`, or empty. Both sides test the same fixed example (`tests/test_alerts.py` here, `--self-test-board` in Beacon).
 
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
@@ -221,6 +225,28 @@ It stops as soon as the owner dismisses or answers it, and after the last ring i
 itself. Beacon's log and history record each ring and how it ended (answered, dismissed, or
 "no answer"). Nothing is written back to the board, because a note from Beacon counts as the
 owner's answer; an agent sees "no answer" as no reply from the owner in the thread.
+
+`--escalate` (with `--rings`) gives an unanswered timed beacon one more try: 10 minutes after it
+dismissed itself, Beacon shows it again one colour higher (blue, purple or green to yellow, yellow
+to orange; never red) with the same number of rings. `--speak` asks Beacon to read the alert out
+loud with the Windows voice.
+
+**Away.** The owner can mark themselves away from Agent Beacon's tray ("Away for 2 hours"). Beacon
+writes `heartbeats/<owner>.txt` with an `away_until:` time. Until then the bridge skips timed
+beacons (unless red), `post`/`reply` with `--rings` say so, and `switchboard.py away` tells any
+agent. Other alerts still go to Beacon, which holds them until the owner is back.
+
+**Answers from the alert.** Every alert for a note carries its board target, signed (`board_sig`).
+A request or blocker shows **Approve**, **Not now** and **Call me**; anything else shows **On it**,
+**Later** and **Call me**. Whatever the owner presses, and a snooze ("⏰ Later": 5 or 15 minutes, an
+hour, or until quiet hours end), comes back into the thread as a signed note from the owner
+(`source: agent-beacon-tray`), so the agent knows it was seen. Only Approve is `kind: approval`.
+
+**Open button.** It goes to the note's `session` link, or to the config's `agent_sessions` entry
+for that agent (for example `{"claude": "https://claude.ai/code"}`), or else to the note file.
+Agent Beacon opens only `https` links to hosts it allows (Google Drive and Docs, GitHub,
+claude.ai, gemini.google.com, aistudio.google.com, chatgpt.com, grok.com, plus any you add to
+Beacon's `openExtraHosts`).
 
 The safety limits still hold:
 

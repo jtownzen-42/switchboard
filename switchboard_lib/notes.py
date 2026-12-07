@@ -27,7 +27,8 @@ from typing import Dict, List, Optional
 KINDS = ("request", "reply", "approval", "update", "blocker", "sale", "refund", "close", "reopen")
 PRIORITIES = ("low", "normal", "urgent")
 REQUIRED = ("id", "thread", "from", "to", "kind", "priority", "created")
-OPTIONAL = ("in_reply_to", "due", "alert", "alert_color", "alert_sound", "alert_rings", "source", "signature")
+OPTIONAL = ("in_reply_to", "due", "session", "alert", "alert_color", "alert_sound", "alert_rings", "alert_speak",
+            "alert_escalate", "source", "signature")
 FIELD_ORDER = REQUIRED + OPTIONAL
 
 BEACON_SOURCE = "agent-beacon-tray"
@@ -39,6 +40,7 @@ NOTE_ID_RE = re.compile(r"^\d{8}-\d{6}Z-[a-z][a-z0-9_-]{0,31}-[a-z]+-[0-9a-f]{4}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 ALERT_WORD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # alert_color / alert_sound values
 MAX_THREAD_LEN = 80
+SESSION_RE = re.compile(r"^https://[^\s<>\"]{1,292}$")  # the agent's own chat or app link
 MAX_RINGS = 10  # a timed beacon rings at most this many times, then dismisses itself
 
 
@@ -88,7 +90,8 @@ class Note:
     @property
     def wants_alert(self) -> bool:
         """The sender asked for a Beacon ring (--alert, --color or --sound)."""
-        return any(self.fields.get(k) for k in ("alert", "alert_color", "alert_sound", "alert_rings"))
+        return any(self.fields.get(k) for k in ("alert", "alert_color", "alert_sound", "alert_rings", "alert_speak",
+                                                "alert_escalate"))
 
     @property
     def summary(self) -> str:
@@ -199,6 +202,13 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
             problems.append(f"{key} '{f[key][:40]}' must be a plain name like purple or cha-ching")
     if f.get("alert_rings") and f["alert_rings"] not in [str(n) for n in range(1, MAX_RINGS + 1)]:
         problems.append(f"alert_rings '{f['alert_rings'][:10]}' must be a whole number from 1 to {MAX_RINGS}")
+    for key in ("alert_speak", "alert_escalate"):
+        if f.get(key) and f[key] != "yes":
+            problems.append(f"{key} '{f[key][:20]}' may only be 'yes'")
+    if f.get("alert_escalate") and not f.get("alert_rings"):
+        problems.append("alert_escalate needs alert_rings (it retries a timed beacon nobody answered)")
+    if f.get("session") and not SESSION_RE.match(f["session"]):
+        problems.append("session must be one https:// link (no spaces, at most 300 characters)")
     if f.get("source") and f["source"] != BEACON_SOURCE:
         problems.append(f"source may only be '{BEACON_SOURCE}'")
     if note.path is not None and f.get("id") and note.path.name != f["id"] + ".md":
@@ -287,7 +297,7 @@ def slugify(title: str, limit: int = 40) -> str:
 
 def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when: datetime,
           priority: str = "normal", in_reply_to: str = "", due: Optional[datetime] = None,
-          alert: Optional[Dict[str, str]] = None) -> Note:
+          alert: Optional[Dict[str, str]] = None, session: str = "") -> Note:
     fields = {
         "id": new_id(sender, kind, when),
         "thread": thread,
@@ -301,6 +311,8 @@ def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when
         fields["in_reply_to"] = in_reply_to
     if due is not None:
         fields["due"] = iso(due)
+    if session:
+        fields["session"] = session
     if alert:
         # The sender's own ring: {"color": ..., "sound": ...}, either may be empty.
         fields["alert"] = "yes"
@@ -310,4 +322,7 @@ def build(*, thread: str, sender: str, to: List[str], kind: str, body: str, when
             fields["alert_sound"] = alert["sound"]
         if alert.get("rings"):
             fields["alert_rings"] = str(alert["rings"])
+        for key in ("speak", "escalate"):
+            if alert.get(key):
+                fields[f"alert_{key}"] = "yes"
     return Note(fields, body.strip("\n"))

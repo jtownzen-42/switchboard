@@ -13,6 +13,12 @@ Rules (docs/SPEC.md has the full list):
     colour but red waits out quiet hours. Unknown colours or sounds fall back to the usual ones.
   - `alert_rings: N` (1-10, --rings) makes it a timed beacon: Beacon rings N times, 30 seconds
     apart, stops if the owner dismisses or answers, then dismisses itself and logs it.
+    `alert_escalate` retries it once, 10 minutes later, one colour higher (never red).
+    While the owner is away (Beacon's tray), timed beacons are skipped unless red.
+  - Every alert for a note carries the board target, signed, so the owner's quick replies
+    (Approve / Not now / On it / Later / Call me) and snoozes come back as signed notes.
+    Its Open button goes to the agent's session (the note's `session` link, or the config's
+    agent_sessions) when there is one, else to the note.
   - Each note rings at most once. On its very first start the bridge remembers everything already
     on the board and rings for none of it.
 
@@ -31,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import beacon, config, files, notes, posting, sounds, state
+from . import beacon, config, files, heartbeat, notes, posting, sounds, state
 from .board import Board, BoardError, note_files
 from .config import Config
 from .notes import Note, NoteError
@@ -41,7 +47,8 @@ SETTLE_SECONDS = 5           # a file changed more recently than this may still 
 FORGET_AFTER = timedelta(days=120)
 DUE_GRACE = timedelta(hours=12)  # a due time missed by more than this (PC was off) is skipped, not rung
 RED_LIMIT = timedelta(hours=1)  # one red ring per thread per hour; more urgent notes ring yellow
-APPROVE_CHOICES = ["Approve", "Not now"]
+APPROVE_CHOICES = ["Approve", "Not now", "Call me"]   # a request or blocker: the owner can say yes
+QUICK_CHOICES = ["On it", "Later", "Call me"]          # anything else: let the agent know it was seen
 
 log = logging.getLogger("switchboard.bridge")
 
@@ -56,6 +63,7 @@ class PassResult:
     rejected: List[str] = field(default_factory=list)    # inbox drops moved to inbox/rejected/
     waiting: List[str] = field(default_factory=list)     # notes that fail their check; retried each pass
     due: List[dict] = field(default_factory=list)        # reminders rung because their due time came
+    skipped: List[str] = field(default_factory=list)     # timed beacons skipped: the owner is away
     baselined: int = 0
     board_error: str = ""
 
@@ -114,16 +122,18 @@ def sign_alert(payload: dict, key: bytes) -> str:
     return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def style_signing_text(alert_id: str, color: str, sound: str, rings: str, message: str) -> str:
-    """What alert_sig covers: the alert's id, colour, sound, ring count ('' for one) and text. Beacon plays a sound file only
+def style_signing_text(alert_id: str, color: str, sound: str, rings: str, flags: str, message: str) -> str:
+    """What alert_sig covers: the alert's id, colour, sound, ring count ('' for one), flags
+    ('speak', 'escalate' or 'speak,escalate'; '' for none) and text. Beacon plays a sound file only
     when this checks out, so only the bridge (which applies the red/siren and quiet-hours limits)
     can choose one, and nobody can swap the colour or sound of an alert after it was signed."""
-    return f"switchboard-alert-style-v1\n{alert_id}\n{color}\n{sound}\n{rings}\n{message}\n"
+    return f"switchboard-alert-style-v1\n{alert_id}\n{color}\n{sound}\n{rings}\n{flags}\n{message}\n"
 
 
 def sign_style(payload: dict, key: bytes) -> str:
+    flags = ",".join(k for k in ("speak", "escalate") if payload.get(k))
     text = style_signing_text(payload["id"], payload["color"], payload["sound"], payload.get("rings", ""),
-                              payload["message"])
+                              flags, payload["message"])
     return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -135,14 +145,20 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     message += f"\nThread: {note.thread}"
     extra: Dict[str, str] = {}
     choices = None
-    buttons = color == "yellow" or (note.wants_alert and color != "red")
-    if buttons and note.kind in ("request", "blocker") and note.path is not None:
-        # Lets the owner answer from the tray. Beacon writes the answer back as a signed note.
-        choices = APPROVE_CHOICES
+    if note.path is not None:
+        # The owner can answer from the tray. Beacon writes the answer back as a signed note.
+        buttons = color == "yellow" or (note.wants_alert and color != "red")
+        choices = APPROVE_CHOICES if buttons and note.kind in ("request", "blocker") else QUICK_CHOICES
         extra = {"board_thread": note.thread, "board_note": note.path.name,
                  "board_reply_to": note.sender, "board_in_reply_to": note.id}
+    if note.fields.get("alert_speak") == "yes":
+        extra["speak"] = "1"
+    if note.fields.get("alert_escalate") == "yes" and ring_count(note):
+        extra["escalate"] = "1"
+    session = note.fields.get("session") or cfg.agent_sessions.get(note.sender, "")
+    open_path = session or (str(note.path) if note.path else "")
     payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
-                           message=message, open_path=str(note.path) if note.path else "",
+                           message=message, open_path=open_path,
                            choices=choices, extra=extra, sound=sound, rings=ring_count(note))
     key = notes.load_key(cfg.beacon_key_path)
     if key is not None:
@@ -238,6 +254,11 @@ class Bridge:
                     if style is None:
                         continue
                     color, sound, chosen = style
+                    away = heartbeat.owner_away(self.board, now) if ring_count(note) else None
+                    if away is not None and color != "red":
+                        result.skipped.append(note.id)
+                        log.info("owner away until %s: timed beacon skipped: %s", notes.iso(away), note.id)
+                        continue
                     if color == "red" or sound in sounds.LOUD:
                         last_red = notes.parse_time(st["red"].get(note.thread, ""))
                         if last_red and now - last_red < RED_LIMIT:

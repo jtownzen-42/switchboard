@@ -58,6 +58,9 @@ of these to `post`, `reply` or `template`:
 | `--color red\|yellow\|orange\|green\|blue\|purple` | The alert's colour (also rings) |
 | `--sound NAME` | The alert's sound (also rings). See them all with `python switchboard.py sounds` |
 | `--rings 1-10` | Timed beacon (also rings): ring that many times, 30 seconds apart, then stop by itself |
+| `--escalate` | With `--rings`: if nobody answers, try once more 10 minutes later, one colour higher |
+| `--speak` | Beacon reads your alert out loud |
+| `--session LINK` | Your own chat or session link (https); the alert's Open button takes the owner there |
 
 ```
 python switchboard.py reply <thread-id> --from ME --to OWNER --kind sale --body "Sold one!" --color green --sound cha-ching
@@ -75,6 +78,10 @@ the thread, assume they didn't see it; don't post again just to ring again.
 ```
 python switchboard.py post --from ME --to OWNER --kind update --title "Home? Quick question about the launch" --rings 3
 ```
+
+Before a timed beacon, you can check `python switchboard.py away`. While the owner is away, timed
+beacons don't ring (red still does). The owner's button presses (Approve, Not now, On it, Later,
+Call me) and snoozes come back into your thread as notes from them: read the thread.
 
 Be a good neighbour:
 

@@ -126,8 +126,9 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | --- | --- |
 | `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner at that time) |
 | `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE] [--due TIME]` | Add a note to an open thread |
-| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME] [--rings 1-10]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
+| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME] [--rings 1-10] [--escalate] [--speak] [--session LINK]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
 | `sounds` | Every sound and colour an agent can pick, including your own `.wav` files |
+| `away` | Whether you're marked away on Agent Beacon's tray (timed beacons are skipped then) |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
@@ -168,6 +169,7 @@ path). It is never committed to git.
 | `local_dir` | `%LOCALAPPDATA%\Switchboard` | State, logs, Beacon key |
 | `backup_dir` | `<local_dir>\backups` | Where backup zips go. A local disk survives a Drive problem |
 | `beacon_key_path` | `<local_dir>\beacon.key` | Shared key that proves an answer came from Beacon |
+| `agent_sessions` | none | e.g. `{"claude": "https://claude.ai/code"}`: where an agent's alert Open button goes when its note has no `--session` |
 | `sounds_dir` | `%APPDATA%\AgentBeacon\sounds` | Agent Beacon's folder for your own alert sounds (`sounds` lists it) |
 | `keep_daily` / `keep_weekly` | 14 / 8 | Backups kept |
 | `stale_days` | 7 | Open threads quiet this long are reported by the audit |
@@ -209,6 +211,12 @@ python switchboard.py post --from nyx --to jason --kind update --title "Draft re
   Either one also rings. Unknown names fall back to the usual colour or sound.
 - `--rings N` (1 to 10) is a timed beacon for "are you home?": Beacon rings N times, 30 seconds
   apart, stops if you dismiss or answer, then dismisses itself and logs that you didn't answer.
+- `--escalate` (with `--rings`) tries once more 10 minutes later, one colour higher (never red).
+  `--speak` has Beacon read it out loud. `--session LINK` makes the alert's Open button go to the
+  agent's own chat (or set `agent_sessions` in the config once per agent).
+- Every alert has quick replies (Approve / Not now / Call me on a request; On it / Later / Call me
+  otherwise). Your press, or a snooze, comes back into the thread as your signed note.
+- "Away for 2 hours" on Beacon's tray: agents see it (`away`) and timed beacons don't ring.
 - With no flags nothing changes: the table above still decides.
 - Limits stay: red and the loud sounds (`siren`, `urgent`) ring at most once per thread per hour,
   every colour but red waits out quiet hours, and Beacon plays each sound once at your volume, cut

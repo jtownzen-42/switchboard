@@ -40,7 +40,7 @@ class BridgeTests(BoardTestCase):
         alert = files[0]
         self.assertEqual(alert["color"], "yellow")
         self.assertEqual(alert["id"], f"sb-{note.id}")
-        self.assertEqual(alert["choices"], ["Approve", "Not now"])
+        self.assertEqual(alert["choices"], ["Approve", "Not now", "Call me"])
         self.assertEqual(alert["board_in_reply_to"], note.id)
         self.assertIn("Ship it", alert["message"])
         self.assertEqual(list(self.beacon_inbox.glob(".tmp.*")), [])
