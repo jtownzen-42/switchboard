@@ -178,7 +178,21 @@ class AlertRingTests(BoardTestCase):
         self.post(kind="reply", title="silent")
         result = self.bridge.run_once(QUIET)
         self.assertEqual(sorted(self.colours(result)), ["green", "orange"])
-        self.assertEqual({r["sound"] for r in result.rung}, {"auto"})
+        self.assertEqual(sorted(r["sound"] for r in result.rung), ["auto", "cha-ching"])
+
+    def test_a_sale_goes_cha_ching_without_flags(self):
+        self.post(kind="sale", title="sold one")
+        self.assertEqual([(r["color"], r["sound"]) for r in self.bridge.run_once(DAYTIME).rung],
+                         [("green", "cha-ching")])
+
+    def test_a_sale_with_only_a_colour_still_goes_cha_ching(self):
+        self.post({"color": "purple", "sound": ""}, kind="sale")
+        self.assertEqual([(r["color"], r["sound"]) for r in self.bridge.run_once(DAYTIME).rung],
+                         [("purple", "cha-ching")])
+
+    def test_other_kinds_keep_the_colours_usual_sound(self):
+        self.post({"color": "green", "sound": ""}, kind="update")
+        self.assertEqual(self.colours(self.bridge.run_once(DAYTIME), "sound"), ["auto"])
 
     def test_every_alert_is_style_signed_when_the_key_exists(self):
         self.local_dir.mkdir(parents=True, exist_ok=True)
