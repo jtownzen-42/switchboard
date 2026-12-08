@@ -46,6 +46,8 @@ class Config:
     daily_digest: bool = True
     due_rings_in_quiet_hours: bool = True
     bridge_interval_seconds: float = 30
+    addons_dir: Optional[Path] = None
+    addons: Dict[str, object] = field(default_factory=dict)
     source_file: Optional[Path] = None
 
     def __post_init__(self) -> None:
@@ -228,6 +230,15 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
             raise ConfigError(f"agent_sessions for '{agent}' must be one https:// or grokbot:// link.")
         agent_sessions[agent] = link
 
+    addons_raw = raw.get("addons") or {}
+    if not isinstance(addons_raw, dict):
+        raise ConfigError("Config 'addons' must map add-on names to their settings, like "
+                          "{\"chat\": {}, \"hello\": false} (false turns one off).")
+    for addon_name, settings in addons_raw.items():
+        if not (settings is False or settings is True or isinstance(settings, dict)):
+            raise ConfigError(f"Config 'addons' for '{addon_name}' must be settings in {{ }}, or false to turn it off.")
+    addons_cfg: Dict[str, object] = {k: ({} if v is True else v) for k, v in addons_raw.items()}
+
     local_dir = path_or_none("local_dir") or default_local_dir()
     cfg = Config(
         board_path=as_path(need("board_path")),
@@ -252,6 +263,8 @@ def from_dict(raw: dict, source: Optional[Path] = None) -> Config:
         daily_digest=bool(raw.get("daily_digest", True)),
         due_rings_in_quiet_hours=bool(raw.get("due_rings_in_quiet_hours", True)),
         bridge_interval_seconds=max(5.0, number("bridge_interval_seconds", 30)),
+        addons_dir=path_or_none("addons_dir"),
+        addons=addons_cfg,
         source_file=source,
     )
     return cfg

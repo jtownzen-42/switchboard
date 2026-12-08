@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import __version__, beacon, config, forms, heartbeat, notes, posting, sounds
+from . import __version__, addons, beacon, config, forms, heartbeat, notes, posting, sounds
 from .board import Board, BoardError
 
 OK, ATTENTION, REFUSED = 0, 1, 2
@@ -461,10 +461,41 @@ def cmd_daily(args: argparse.Namespace) -> int:
     log.info("daily tidy: %s", tidy_text)
     result = backup.backup(cfg)
     log.info("daily backup: %s", backup.describe(result))
+    loaded = addons.Addons(cfg)
+    loaded.fire("on_daily")
     data = {"audit": audit.summary(issues), "issues": len(issues), "rang": rang,
             "tidy": tidied.to_dict() if tidied else {"error": tidy_text}, "backup": result.to_dict()}
     emit(args, data, f"{audit.summary(issues)}\n{tidy_text}\n{backup.describe(result)}")
     return ATTENTION if result.error else OK
+
+
+def cmd_addons(args: argparse.Namespace) -> int:
+    cfg = config.load(args.config)
+    # The add-ons main() loaded (they also hold command name clashes found while building --help).
+    items = getattr(args, "_addon_items", None)
+    if items is None:
+        items = addons.load_all(cfg)
+    lines = []
+    for a in items:
+        state = "BROKEN" if a.error else "on"
+        bits = []
+        if a.commands():
+            bits.append("commands: " + ", ".join(sorted(a.commands())))
+        if a.events():
+            bits.append("events: " + ", ".join(a.events()))
+        lines.append(f"{a.name:<16} {state:<7} {a.description}")
+        if bits:
+            lines.append(f"{'':<24} {'; '.join(bits)}")
+        if a.error:
+            lines.append(f"{'':<24} problem: {a.error}")
+    off = [name for name, s in (cfg.addons or {}).items() if s is False]
+    if off:
+        lines.append(f"Turned off in the config: {', '.join(off)}")
+    where = ", ".join(str(f) for f in addons.folders(cfg))
+    text = "\n".join(lines) if lines else f"No add-ons yet. Drop a .py file in {where} (see docs/ADDONS.md)."
+    emit(args, {"folders": [str(f) for f in addons.folders(cfg)], "addons": [a.to_dict() for a in items],
+                "off": off}, text)
+    return ATTENTION if any(a.error for a in items) else OK
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
@@ -485,9 +516,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
 # ------------------------------------------------------------------ argument parsing
 
 COMMANDS: Dict[str, Callable[[argparse.Namespace], int]] = {}
+BUILTIN_COMMANDS: set = set()
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(addon_items: Optional[list] = None) -> argparse.ArgumentParser:
+    COMMANDS.clear()  # built fresh each time: the add-on commands depend on the config
+    BUILTIN_COMMANDS.clear()
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="print the result as JSON")
     common.add_argument("--config", help="path to switchboard.config.json (default: next to switchboard.py, "
@@ -637,18 +671,47 @@ def build_parser() -> argparse.ArgumentParser:
     add("daily", cmd_daily, "Run the daily digest (or audit), tidy and backup. The scheduled task uses this.")
 
     add("status", cmd_status, "Show board health: counts, bridge, last audit and backup, quiet hours.")
+
+    add("addons", cmd_addons, "List add-ons (from the addons folder): what each adds, and any that are broken.")
+
+    BUILTIN_COMMANDS.update(sub.choices)
+    if addon_items:
+        addons.add_commands(sub, common, addon_items, dict(sub.choices), COMMANDS)
     return parser
 
 
+def load_addons_for(argv: Optional[List[str]]) -> list:
+    """Add-ons that add commands, loaded before parsing so their commands show up in --help.
+    A missing or broken config just means no add-on commands; the built-ins still work."""
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config")
+    known, _ = pre.parse_known_args(argv)
+    try:
+        cfg = config.load(known.config)
+    except config.ConfigError:
+        return []
+    return addons.load_all(cfg)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    addon_items = load_addons_for(argv)
+    parser = build_parser(addon_items)
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        # argparse can't take a command's free text after an option (chat say ROOM --as ME "hi"),
+        # so an add-on command with a `text` list gets those words; anything else is an error as usual.
+        words = isinstance(getattr(args, "text", None), list) and args.command not in BUILTIN_COMMANDS
+        if words and not any(w.startswith("-") for w in extra):
+            args.text += extra
+        else:
+            parser.error("unrecognized arguments: " + " ".join(extra))
+    args._addon_items = addon_items
     if not args.command:
         parser.print_help()
         return OK
     try:
         return COMMANDS[args.command](args)
-    except (Refused, notes.NoteError, config.ConfigError, BoardError, FileExistsError) as e:
+    except (Refused, notes.NoteError, config.ConfigError, BoardError, FileExistsError, addons.AddonError) as e:
         if getattr(args, "json", False):
             print(json.dumps({"error": str(e)}))
         else:

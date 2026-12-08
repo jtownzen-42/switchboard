@@ -163,7 +163,7 @@ class ReadCommandTests(BoardTestCase):
     def test_every_command_has_help(self):
         from switchboard_lib.cli import COMMANDS, build_parser
         build_parser()
-        for name in COMMANDS:
+        for name in list(COMMANDS):
             with self.subTest(command=name):
                 with self.assertRaises(SystemExit) as stop:
                     self.run_cli(name, "--help")

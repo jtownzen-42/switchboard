@@ -5,6 +5,7 @@
     <board>/done/YYYY-MM/<id>/     threads tidy has moved
     <board>/backups/  <board>/docs/
     <board>/heartbeats/<agent>.txt   each agent's latest check-in
+    <board>/<add-on name>/         an add-on's own files, like chat/<room>/ (Switchboard itself ignores them)
 """
 from __future__ import annotations
 

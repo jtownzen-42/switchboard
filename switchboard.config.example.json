@@ -27,5 +27,10 @@
   "bridge_interval_seconds": 30,
   "author_can_close": true,
   "daily_digest": true,
-  "due_rings_in_quiet_hours": true
+  "due_rings_in_quiet_hours": true,
+  "addons": {
+    "chat": {
+      "ring_on_mention": true
+    }
+  }
 }
