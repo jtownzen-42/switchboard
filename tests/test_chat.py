@@ -166,3 +166,22 @@ class ChatMentionRingTests(ChatTestCase):
         self.say("nyx", "@jason hi")
         b.run_once(now=DAYTIME)
         self.assertEqual(self.beacon_files(), [])
+
+    def test_mention_in_a_brand_new_room_rings(self):
+        self.run_cli("chat", "say", "fresh-room", "--as", "nyx", "@jason quick question")
+        self.bridge.run_once(now=DAYTIME)
+        alerts = self.beacon_files()
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("fresh-room", alerts[0]["message"])
+
+    def test_messages_from_before_chat_started_watching_never_ring(self):
+        self.write_config(addons={"chat": {}})
+        import shutil
+        shutil.rmtree(self.local_dir / "addons", ignore_errors=True)
+        self.say("nyx", "@jason old news")
+        import time
+        time.sleep(0.01)
+        b = bridge.Bridge(self.cfg)
+        b.settle_seconds = 0
+        b.run_once(now=DAYTIME)
+        self.assertEqual(self.beacon_files(), [])

@@ -45,6 +45,7 @@ from .config import REPO_DIR, Config
 
 EVENTS = ("on_load", "on_note", "on_ring", "on_tick", "on_daily")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+COMMAND_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 DEFAULT_DIR = REPO_DIR / "addons"
 
 log = logging.getLogger("switchboard.addons")
@@ -276,6 +277,8 @@ def load_all(cfg: Config) -> List[Addon]:
 
 def _import(addon: Addon) -> None:
     module_name = f"switchboard_addon_{addon.name}"
+    for cached in [m for m in sys.modules if m == module_name or m.startswith(module_name + ".")]:
+        del sys.modules[cached]  # a reload must pick up edited helper files too, not old copies
     try:
         is_package = addon.path.name == "__init__.py"
         spec = importlib.util.spec_from_file_location(
@@ -358,6 +361,10 @@ def add_commands(sub: argparse._SubParsersAction, common: argparse.ArgumentParse
         if addon.module is None:
             continue
         for name, (func, options) in sorted(addon.commands().items()):
+            if not COMMAND_RE.match(name):
+                addon.error = addon.error or f"command name '{name}' must be lowercase letters, digits or _"
+                log.warning("add-on '%s': bad command name '%s', skipped", addon.name, name)
+                continue
             if name in taken:
                 addon.error = addon.error or f"command '{name}' is already a Switchboard command"
                 log.warning("add-on '%s': command '%s' is already taken, skipped", addon.name, name)

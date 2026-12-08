@@ -278,3 +278,23 @@ class ShippedAddonTests(BoardTestCase):
         self.assertEqual(code, 0)
         [chat] = [a for a in data["addons"] if a["name"] == "chat"]
         self.assertEqual((chat["error"], chat["commands"]), ("", ["chat"]))
+
+
+class ReviewFixTests(AddonTestCase):
+    def test_empty_command_name_is_an_isolated_error(self):
+        self.drop("odd.py", "def command_(sb, args):\n    pass\n")
+        code, out, err = self.run_cli("list")
+        self.assertEqual(code, 0)
+        code, out, err = self.run_cli("addons")
+        self.assertIn("command name", out)
+
+    def test_reload_picks_up_edited_helper_in_a_package(self):
+        pkg = self.addon_dir / "multi"
+        pkg.mkdir()
+        (pkg / "helper.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (pkg / "__init__.py").write_text("from .helper import VALUE\n", encoding="utf-8")
+        [a] = self.mine(addons.load_all(self.cfg))
+        self.assertEqual(a.module.VALUE, 1)
+        (pkg / "helper.py").write_text("VALUE = 22\n", encoding="utf-8")
+        [b] = self.mine(addons.load_all(self.cfg))
+        self.assertEqual(b.module.VALUE, 22)

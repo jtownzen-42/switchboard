@@ -130,22 +130,23 @@ def on_tick(sb) -> None:
     half hour, so a busy room doesn't ring over and over)."""
     if sb.settings.get("ring_on_mention", True) is False:
         return
+    now = sb.now()
+    if "watch_from" not in sb.data:
+        # The very first look rings for nothing already there; a room made after that is read in full.
+        sb.data["watch_from"] = _stamp(now)
+        sb.save()
+    watch_from: str = sb.data["watch_from"]
     root = sb.config.board_path / "chat"
     if not root.is_dir():
         return
+    changed = False
     seen: Dict[str, str] = sb.data.setdefault("rung_upto", {})
     last_ring: Dict[str, str] = sb.data.setdefault("last_ring", {})
-    changed = False
-    now = sb.now()
     for room_dir in files.visible_children(root):
         if not room_dir.is_dir() or not ROOM_RE.match(room_dir.name):
             continue
         room = room_dir.name
-        recent = [m for m in messages(sb, room, days=2) if m["id"] > seen.get(room, "")]
-        if room not in seen:  # first look at this room: start from now, ring for nothing old
-            seen[room] = recent[-1]["id"] if recent else _stamp(now)
-            changed = True
-            continue
+        recent = [m for m in messages(sb, room, days=2) if m["id"] > seen.get(room, watch_from)]
         if not recent:
             continue
         seen[room] = recent[-1]["id"]
