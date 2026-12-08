@@ -33,6 +33,7 @@ class BackupResult:
     files: int = 0
     bytes: int = 0
     verified: bool = False
+    skipped: List[str] = field(default_factory=list)  # Google Docs etc.: cloud-only, nothing to copy
     pruned: List[str] = field(default_factory=list)
     error: str = ""
 
@@ -44,13 +45,19 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def board_files(board: Board, backup_dir: Path) -> List[Path]:
-    """Every file on the board except temp files and anything inside the backup folder itself."""
+def board_files(board: Board, backup_dir: Path, skipped: Optional[List[str]] = None) -> List[Path]:
+    """Every file on the board except temp files, anything inside the backup folder itself and
+    Google Docs/Sheets/Slides (Drive keeps those in the cloud; they can't be read from the PC).
+    Skipped Google files are added to `skipped` as board-relative paths."""
     found = []
     for path in sorted(board.root.rglob("*")):
         if not path.is_file() or path.name.startswith(files.TEMP_PREFIX):
             continue
         if files.is_inside(path, backup_dir):
+            continue
+        if files.is_google_native(path):
+            if skipped is not None:
+                skipped.append(path.relative_to(board.root).as_posix())
             continue
         found.append(path)
     return found
@@ -77,16 +84,39 @@ def _backup(cfg: Config, now: datetime, result: BackupResult) -> None:
     final = backup_dir / f"switchboard-{stamp}.zip"
     tmp = backup_dir / f"{files.TEMP_PREFIX}{final.name}"
 
+    # A backup that failed before (an older Switchboard) may have left its half-written zip.
+    for old in backup_dir.glob(f"{files.TEMP_PREFIX}switchboard-*.zip"):
+        if NAME_RE.match(old.name[len(files.TEMP_PREFIX):]):
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    try:
+        _write_and_verify(board, backup_dir, tmp, now, result)
+        files.retry(lambda: tmp.replace(final))
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    result.zip_path = str(final)
+    result.verified = True
+    result.pruned = prune(cfg, now)
+
+
+def _write_and_verify(board: Board, backup_dir: Path, tmp: Path, now: datetime, result: BackupResult) -> None:
     expected: Dict[str, str] = {}
     with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in board_files(board, backup_dir):
+        for path in board_files(board, backup_dir, result.skipped):
             data = files.read_bytes(path)
             name = path.relative_to(board.root).as_posix()
             zf.writestr(name, data)
             expected[name] = _sha256(data)
             result.bytes += len(data)
         zf.writestr(MANIFEST, json.dumps({"created": notes.iso(now), "board": str(board.root),
-                                          "files": expected}, indent=1))
+                                          "files": expected, "skipped_google_files": result.skipped},
+                                         indent=1))
     result.files = len(expected)
 
     # Verify: reopen the zip and check every file against what was read from the board.
@@ -100,10 +130,6 @@ def _backup(cfg: Config, now: datetime, result: BackupResult) -> None:
         for name, digest in expected.items():
             if _sha256(zf.read(name)) != digest:
                 raise BackupError(f"{name} in the zip does not match the board")
-    files.retry(lambda: tmp.replace(final))
-    result.zip_path = str(final)
-    result.verified = True
-    result.pruned = prune(cfg, now)
 
 
 def prune(cfg: Config, now: datetime) -> List[str]:
@@ -177,6 +203,10 @@ def describe(result: BackupResult) -> str:
         return f"Backup FAILED: {result.error}"
     mb = result.bytes / 1_000_000
     text = f"Backed up {result.files} files ({mb:.1f} MB) to {result.zip_path}. Verified: every file matches."
+    if result.skipped:
+        n = len(result.skipped)
+        text += (f"\nSkipped {n} Google Doc{'s' if n != 1 else ''} (they live in Google Drive, not on this PC): "
+                 + ", ".join(result.skipped))
     if result.pruned:
         text += f"\nRemoved {len(result.pruned)} old backup{'s' if len(result.pruned) != 1 else ''}: {', '.join(result.pruned)}"
     return text

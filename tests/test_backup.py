@@ -4,7 +4,9 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from switchboard_lib import backup, posting
+from unittest import mock
+
+from switchboard_lib import backup, files, posting
 from tests.helpers import DAYTIME, BoardTestCase
 
 
@@ -30,6 +32,37 @@ class BackupTests(BoardTestCase):
         self.assertIn("done/.ledger/x-tidy.json", names)
         self.assertNotIn("threads/.tmp.half-written", names)
         self.assertEqual(list(path.parent.glob(".tmp.*")), [])
+
+    def test_google_docs_are_skipped_not_fatal(self):
+        # Drive shows a Google Doc as a .gdoc that can't be opened on the PC ("Invalid argument").
+        gdoc = self.board_path / "heartbeats" / "gemini.gdoc"
+        gdoc.parent.mkdir(parents=True, exist_ok=True)
+        gdoc.write_text("{}")
+        real_read = files.read_bytes
+
+        def read(path):
+            if path.suffix == ".gdoc":
+                raise OSError(22, "Invalid argument")
+            return real_read(path)
+
+        with mock.patch.object(files, "read_bytes", read):
+            result = backup.backup(self.cfg, DAYTIME, ring_on_failure=False)
+        self.assertEqual(result.error, "")
+        self.assertEqual(result.skipped, ["heartbeats/gemini.gdoc"])
+        with zipfile.ZipFile(result.zip_path) as zf:
+            self.assertNotIn("heartbeats/gemini.gdoc", zf.namelist())
+            manifest = json.loads(zf.read(backup.MANIFEST))
+        self.assertEqual(manifest["skipped_google_files"], ["heartbeats/gemini.gdoc"])
+        self.assertIn("Skipped 1 Google Doc", backup.describe(result))
+
+    def test_a_failed_backup_leaves_no_half_written_zip(self):
+        backup_dir = self.local_dir / "backups"
+        backup_dir.mkdir(parents=True)
+        (backup_dir / ".tmp.switchboard-20261130-124500.zip").write_bytes(b"left by an old failure")
+        with mock.patch.object(files, "read_bytes", side_effect=OSError(22, "Invalid argument")):
+            result = backup.backup(self.cfg, DAYTIME, ring_on_failure=False)
+        self.assertIn("Invalid argument", result.error)
+        self.assertEqual(list(backup_dir.glob(".tmp.*")), [])
 
     def test_backup_inside_board_does_not_zip_itself(self):
         self.write_config(backup_dir=str(self.board_path / "backups"))
