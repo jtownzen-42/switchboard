@@ -188,7 +188,8 @@ empty and use `waiting` and the daily digest instead). The Switchboard bridge wr
 | `priority: urgent` (broken, failing, on fire) | red, even in quiet hours; once per thread per hour, then yellow |
 | `kind: request`, `approval`, `blocker` or `reopen` | yellow |
 | `kind: refund` | orange |
-| `kind: sale` or `close` | green |
+| `kind: sale` | green, with a cha-ching |
+| `kind: close` | green |
 | `kind: reply` or `update` | nothing (read them with `list` or `waiting`) |
 
 - Notes between agents, your own notes and Beacon's notes never ring.

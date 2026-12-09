@@ -4,7 +4,7 @@ Rules (docs/SPEC.md has the full list):
   - Only notes whose `to` includes the owner ring. Agent-to-agent talk is silent.
   - Notes from the owner, or written by Beacon itself, never ring.
   - priority urgent -> red (rings anytime), at most once per thread per hour; a second
-    urgent note in that hour rings yellow instead. blocker -> yellow. refund -> orange. sale -> green.
+    urgent note in that hour rings yellow instead. blocker -> yellow. refund -> orange. sale -> green with a cha-ching.
     Anything else to the owner -> yellow.
   - Yellow is held during quiet hours and released when they end, minus threads closed meanwhile.
   - A note with `alert: yes` (posted with --alert, --color or --sound) rings with the colour and
@@ -76,6 +76,9 @@ class PassResult:
 RING_COLORS = {"request": "yellow", "approval": "yellow", "blocker": "yellow", "reopen": "yellow",
                "refund": "orange", "sale": "green", "close": "green"}
 
+# Sound per kind when the sender didn't pick one. Kinds not listed get their colour's usual sound.
+KIND_SOUNDS = {"sale": "cha-ching"}
+
 
 def classify(note: Note, cfg: Config) -> Optional[str]:
     """The colour this note rings, or None to stay silent."""
@@ -103,12 +106,15 @@ def ring_style(note: Note, cfg: Config) -> Optional[Tuple[str, str, bool]]:
     if note.sender == cfg.owner or note.fields.get("source") == notes.BEACON_SOURCE:
         return None
     usual = classify(note, cfg)
+    kind_sound = KIND_SOUNDS.get(note.kind, "auto")
     if not note.wants_alert:
-        return (usual, "auto", False) if usual else None
+        return (usual, kind_sound, False) if usual else None
     color = (note.fields.get("alert_color") or "").strip().lower()
     if color not in beacon.COLORS:
         color = usual or "yellow"
-    return color, sounds.beacon_name(note.fields.get("alert_sound", "")), True
+    picked = sounds.clean_name(note.fields.get("alert_sound", ""))
+    # No sound picked: the kind's sound (a sale still goes cha-ching). "default" picks the colour's tone.
+    return color, sounds.beacon_name(picked) if picked else kind_sound, True
 
 
 def alert_signing_text(thread: str, note_file: str, reply_to: str, message: str) -> str:

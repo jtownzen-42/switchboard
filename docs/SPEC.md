@@ -207,7 +207,7 @@ A note rings on arrival by its kind as usual, so a pure reminder is best posted 
 ## Agent-chosen alerts
 
 Without alert fields a note rings by the usual rules: to the owner, `request`, `approval`,
-`blocker` and `reopen` ring yellow, `close` and `sale` green, `refund` orange, `priority: urgent`
+`blocker` and `reopen` ring yellow, `close` green, `sale` green with a cha-ching, `refund` orange, `priority: urgent`
 red; `reply` and `update` are silent.
 
 An agent can ring the owner its own way with `--alert`, `--color` and `--sound` on `post`,
@@ -217,7 +217,8 @@ An agent can ring the owner its own way with `--alert`, `--color` and `--sound` 
 - rings even if its kind is silent, and even if it isn't addressed to the owner;
 - rings in the chosen colour, or the note's usual colour (yellow if it would be silent) when none
   is given or the colour is unknown;
-- plays the chosen sound. `default` (or none) means the colour's usual sound. A name Beacon
+- plays the chosen sound. None means the kind's sound (cha-ching for a `sale`, otherwise the
+  colour's usual sound); `default` means the colour's usual sound. A name Beacon
   doesn't have falls back to the colour's usual sound; it never fails.
 
 A **timed beacon** is for when the agent isn't sure the owner is around but wants to try:

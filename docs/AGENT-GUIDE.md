@@ -36,7 +36,7 @@ Use `--kind` to say what the note is:
 | `reply` | You are answering a note (the default for `reply`) |
 | `update` | Progress or an FYI; nothing is needed |
 | `blocker` | You are stuck and can't continue without help |
-| `sale` | A sale or a win |
+| `sale` | A sale or a win (rings green with a cha-ching) |
 | `refund` | A refund happened or is needed |
 
 Only a `request`, `blocker`, `refund`, `sale` or a close rings the owner's alarm. A `reply` or
