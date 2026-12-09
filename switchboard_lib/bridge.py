@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import beacon, config, files, heartbeat, notes, posting, sounds, state
+from . import addons, beacon, config, files, heartbeat, notes, posting, sounds, state
 from .board import Board, BoardError, note_files
 from .config import Config
 from .notes import Note, NoteError
@@ -183,6 +183,7 @@ class Bridge:
         self.state_path = cfg.local_dir / "bridge_state.json"
         self.settle_seconds = SETTLE_SECONDS
         self._config_seen_mtime: Optional[float] = None
+        self.addons = addons.Addons(cfg)
 
     def load_state(self) -> Optional[dict]:
         data = state.load(self.state_path, None)
@@ -258,6 +259,8 @@ class Bridge:
                         continue
                     st["broken"].pop(path.stem, None)
                     self._remember_due(note, st)
+                    if not dry_run:
+                        self.addons.fire("on_note", note)
                     style = ring_style(note, self.cfg)
                     if style is None:
                         continue
@@ -317,6 +320,7 @@ class Bridge:
 
         if not dry_run:
             self._save(st, now)
+            self.addons.tick()
         return result
 
     # -- helpers
@@ -378,10 +382,40 @@ class Bridge:
                             open_path=str(note.path) if note.path else "")
 
     def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict]) -> None:
+        if not dry_run and self.addons.working:
+            payload = self._addon_ring(payload)
+            if payload is None:
+                return
         if not dry_run:
             beacon.send(self.cfg, payload, now)
         into.append(payload)
         log.info("%s %s: %s", "would ring" if dry_run else "rang", payload["color"], payload["id"])
+
+    def _addon_ring(self, payload: dict) -> Optional[dict]:
+        """Lets add-ons see an alert before it rings: they may keep it quiet (return False) or
+        change its message, colour or sound. The alert is signed again after a change."""
+        draft = dict(payload)
+        if not self.addons.allow_ring(draft):
+            log.info("an add-on kept this alert quiet: %s", payload["id"])
+            return None
+        changed = dict(payload)
+        for key in ("message", "color", "sound"):
+            if draft.get(key) != payload.get(key) and isinstance(draft.get(key), str):
+                changed[key] = draft[key]
+        if changed["color"] not in beacon.COLORS:
+            changed["color"] = payload["color"]
+        changed["message"] = beacon.plain(changed["message"])[:beacon.MAX_MESSAGE] or payload["message"]
+        changed["sound"] = sounds.clean_name(changed["sound"]) or payload["sound"]
+        if changed == payload:
+            return payload
+        key = notes.load_key(self.cfg.beacon_key_path)
+        if key is not None:
+            if "board_sig" in changed:
+                changed["board_sig"] = sign_alert(changed, key)
+            if "alert_sig" in changed:
+                changed["alert_sig"] = sign_style(changed, key)
+        log.info("an add-on changed this alert: %s", payload["id"])
+        return changed
 
     def _too_fresh(self, path: Path, now: datetime) -> bool:
         """True if the file changed in the last few seconds (by the real clock); look again next pass."""
@@ -439,6 +473,7 @@ class Bridge:
             return
         self.cfg = fresh
         self.board = Board(fresh)
+        self.addons.reload_if_changed(fresh)
         log.info("config reloaded from %s", fresh.source_file)
 
     def watch(self, interval: Optional[float] = None, stop: Callable[[], bool] = lambda: False) -> None:
@@ -447,6 +482,7 @@ class Bridge:
         while not stop():
             try:
                 self._reload_config_if_changed()
+                self.addons.reload_if_changed()
                 self.run_once()
             except Exception:  # keep watching through Drive hiccups; the log has the details
                 log.exception("bridge pass failed")
