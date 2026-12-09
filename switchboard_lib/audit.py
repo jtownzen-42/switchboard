@@ -19,7 +19,7 @@ from .config import Config
 INBOX_GRACE = timedelta(minutes=10)   # a drop older than this means the bridge isn't filing
 CLOSED_GRACE = timedelta(days=1)
 # How Drive for desktop shows files converted to Google Docs, Sheets or Slides. Switchboard can't read them.
-GOOGLE_DOC_SUFFIXES = {".gdoc", ".gsheet", ".gslides"}      # closed threads get a day before "not moved" is reported
+GOOGLE_DOC_SUFFIXES = files.GOOGLE_NATIVE_SUFFIXES      # closed threads get a day before "not moved" is reported
 
 # Shown in this order, with these plain names.
 CATEGORIES = {

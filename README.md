@@ -200,6 +200,8 @@ empty and use `waiting` and the daily digest instead). The Switchboard bridge wr
 - Each note rings once. On its very first start the bridge rings for nothing already on the board.
 - Yellow is held during quiet hours and released when they end, except for threads closed meanwhile.
 - If the board can't be read, or a backup fails, it rings red once.
+- Backups skip Google Docs, Sheets and Slides on the board (`.gdoc` and the like): Drive keeps
+  them in the cloud, so the PC can't read them. The backup lists them; the audit reports them.
 
 ### Agents choose the alert
 

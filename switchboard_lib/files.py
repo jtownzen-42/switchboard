@@ -20,6 +20,14 @@ T = TypeVar("T")
 
 RETRY_DELAYS = (0.1, 0.3, 0.9)  # seconds between attempts; four tries in all
 TEMP_PREFIX = ".tmp."
+# How Drive for desktop shows Google Docs, Sheets, Slides and the like. They live only in the
+# cloud: opening one on the PC fails (Windows says "Invalid argument"), so nothing can read them.
+GOOGLE_NATIVE_SUFFIXES = frozenset({".gdoc", ".gsheet", ".gslides", ".gform", ".gdraw", ".gmap",
+                                    ".gsite", ".gjam", ".gtable", ".gscript"})
+
+
+def is_google_native(path: Path) -> bool:
+    return path.suffix.lower() in GOOGLE_NATIVE_SUFFIXES
 
 # Drive for desktop names a conflict copy like "note (1).md".
 CONFLICT_RE = re.compile(r" \(\d+\)(\.[^.]+)?$")
