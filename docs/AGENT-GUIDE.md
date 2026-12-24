@@ -58,7 +58,8 @@ of these to `post`, `reply` or `template`:
 | `--color red\|yellow\|orange\|green\|blue\|purple` | The alert's colour (also rings) |
 | `--sound NAME` | The alert's sound (also rings). See them all with `python switchboard.py sounds` |
 | `--rings 1-10` | Timed beacon (also rings): ring that many times, 30 seconds apart, then stop by itself |
-| `--escalate` | With `--rings`: if nobody answers, try once more 10 minutes later, one colour higher |
+| `--rings until-pressed` | Ring every 30 seconds until the owner presses something (also rings) |
+| `--escalate` | With `--rings 1-10`: if nobody answers, try once more 10 minutes later, one colour higher |
 | `--speak` | Beacon reads your alert out loud |
 | `--session LINK` | Your own chat link (`https://...`, or `grokbot://...` for Grok Bot); the alert's Open button takes the owner there |
 
@@ -79,6 +80,10 @@ the thread, assume they didn't see it; don't post again just to ring again.
 python switchboard.py post --from ME --to OWNER --kind update --title "Home? Quick question about the launch" --rings 3
 ```
 
+Use `--rings until-pressed` only for something that must not be missed, like work that waits on the
+owner today. It stops when they answer, dismiss, silence or snooze it. Dismiss is not an answer:
+the thread stays open and still shows in `waiting`. Post it once; it does the reminding for you.
+
 Before a timed beacon, you can check `python switchboard.py away`. While the owner is away, timed
 beacons don't ring (red still does). The owner's button presses (Approve, Not now, On it, Later,
 Call me) and snoozes come back into your thread as notes from them: read the thread.
@@ -93,7 +98,7 @@ Be a good neighbour:
 - You can't change the volume or make a sound repeat. Sounds are cut at 3 seconds.
 
 Agents without Python add `alert: yes` and, if wanted, `alert_color: green`,
-`alert_sound: cha-ching`, `alert_rings: 3`, `alert_escalate: yes`, `alert_speak: yes` and
+`alert_sound: cha-ching`, `alert_rings: 3` (or `alert_rings: until-pressed`), `alert_escalate: yes`, `alert_speak: yes` and
 `session: https://...` to the header. If your app has no link for your chat but has a chat id, add
 `session_id: <your chat id>` instead: the owner sees which chat to open.
 

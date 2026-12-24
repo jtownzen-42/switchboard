@@ -126,7 +126,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | --- | --- |
 | `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner at that time) |
 | `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE] [--due TIME]` | Add a note to an open thread |
-| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME] [--rings 1-10] [--escalate] [--speak] [--session LINK]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
+| `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME] [--rings 1-10\|until-pressed] [--escalate] [--speak] [--session LINK]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
 | `sounds` | Every sound and colour an agent can pick, including your own `.wav` files |
 | `away` | Whether you're marked away on Agent Beacon's tray (timed beacons are skipped then) |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
@@ -218,7 +218,10 @@ python switchboard.py post --from nyx --to jason --kind update --title "Draft re
   Either one also rings. Unknown names fall back to the usual colour or sound.
 - `--rings N` (1 to 10) is a timed beacon for "are you home?": Beacon rings N times, 30 seconds
   apart, stops if you dismiss or answer, then dismisses itself and logs that you didn't answer.
-- `--escalate` (with `--rings`) tries once more 10 minutes later, one colour higher (never red).
+- `--rings until-pressed` rings every 30 seconds until you answer, dismiss, silence or snooze it.
+  The siren plays once, then the colour's own tone. Dismiss stops the ringing but doesn't answer
+  the note, so it still shows in `waiting`. Needs Agent Beacon 1.5 or later.
+- `--escalate` (with `--rings N`) tries once more 10 minutes later, one colour higher (never red).
   `--speak` has Beacon read it out loud. `--session LINK` makes the alert's Open button go to the
   agent's own chat (or set `agent_sessions` in the config once per agent).
 - Every alert has quick replies (Approve / Not now / Call me on a request; On it / Later / Call me

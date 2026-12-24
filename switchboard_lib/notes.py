@@ -46,6 +46,7 @@ APP_SCHEMES = ("grokbot",)
 SESSION_RE = re.compile(r"^(?:https://[^\s<>\"]{1,292}|(?:" + "|".join(APP_SCHEMES) + r")://[A-Za-z0-9/?=&._~%:-]{1,300})$")
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")  # an app's chat id when it has no link (Muse)
 MAX_RINGS = 10  # a timed beacon rings at most this many times, then dismisses itself
+UNTIL_PRESSED = "until-pressed"  # alert_rings value: ring every 30 seconds until the owner presses something
 
 
 class NoteError(ValueError):
@@ -204,13 +205,16 @@ def check(note: Note, known_names: List[str], folder_thread: Optional[str] = Non
     for key in ("alert_color", "alert_sound"):
         if f.get(key) and not ALERT_WORD_RE.match(f[key]):
             problems.append(f"{key} '{f[key][:40]}' must be a plain name like purple or cha-ching")
-    if f.get("alert_rings") and f["alert_rings"] not in [str(n) for n in range(1, MAX_RINGS + 1)]:
-        problems.append(f"alert_rings '{f['alert_rings'][:10]}' must be a whole number from 1 to {MAX_RINGS}")
+    if f.get("alert_rings") and f["alert_rings"] not in [str(n) for n in range(1, MAX_RINGS + 1)] + [UNTIL_PRESSED]:
+        problems.append(f"alert_rings '{f['alert_rings'][:20]}' must be a whole number from 1 to {MAX_RINGS}, "
+                        f"or {UNTIL_PRESSED}")
     for key in ("alert_speak", "alert_escalate"):
         if f.get(key) and f[key] != "yes":
             problems.append(f"{key} '{f[key][:20]}' may only be 'yes'")
     if f.get("alert_escalate") and not f.get("alert_rings"):
         problems.append("alert_escalate needs alert_rings (it retries a timed beacon nobody answered)")
+    if f.get("alert_escalate") and f.get("alert_rings") == UNTIL_PRESSED:
+        problems.append(f"alert_escalate doesn't go with alert_rings: {UNTIL_PRESSED} (it never stops, so there is no retry)")
     if f.get("session") and not valid_session(f["session"]):
         problems.append("session must be one https:// link or app link (" + ", ".join(s + "://" for s in APP_SCHEMES)
                         + "), no spaces, at most 300 characters")

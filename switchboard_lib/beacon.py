@@ -35,7 +35,7 @@ def plain(text: str) -> str:
 
 def alert(*, alert_id: str, color: str, agent: str, message: str, open_path: str = "",
           choices: Optional[List[str]] = None, extra: Optional[dict] = None, sound: str = "auto",
-          rings: int = 0) -> dict:
+          rings: str = "") -> dict:
     if color not in COLORS:
         raise ValueError(f"unknown colour {color}")
     message = plain(message) or "New Switchboard note."
@@ -49,7 +49,9 @@ def alert(*, alert_id: str, color: str, agent: str, message: str, open_path: str
         "sound": sound or "auto",
     }
     if rings:
-        payload["rings"] = str(rings)  # timed beacon: ring this many times, then dismiss itself
+        # "1" to "10": a timed beacon, ring this many times, then dismiss itself.
+        # "until-pressed": ring every 30 seconds until the owner presses something.
+        payload["rings"] = rings
     if open_path:
         payload["open"] = open_path
     if choices:
