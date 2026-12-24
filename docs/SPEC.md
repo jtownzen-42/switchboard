@@ -58,7 +58,7 @@ The first non-blank body line is the note's **summary**: it is what `list` and A
 | `alert` | no | `yes`: ring the owner's Agent Beacon for this note. See "Agent-chosen alerts" below. |
 | `alert_color` | no | The alert's colour: `red`, `yellow`, `orange`, `green`, `blue` or `purple`. |
 | `alert_sound` | no | The alert's sound: a name from `switchboard.py sounds` (letters, digits, `-`, `_`; max 40). |
-| `alert_rings` | no | Timed beacon: `1` to `10`. Beacon rings this many times, then dismisses itself. |
+| `alert_rings` | no | Timed beacon: `1` to `10`. Beacon rings this many times, then dismisses itself. Or `until-pressed`: rings every 30 seconds until the owner presses something. |
 | `alert_speak` | no | `yes`: Beacon reads the alert out loud. |
 | `alert_escalate` | no | `yes` (needs `alert_rings`): if nobody answers, one retry 10 minutes later, one colour higher. |
 | `source` | no | Only `agent-beacon-tray`, and only Agent Beacon writes it. |
