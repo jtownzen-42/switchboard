@@ -1,4 +1,5 @@
 """The urgent list: what is on it, what takes it off, and the page the bridge keeps."""
+import os
 import unittest
 from datetime import timedelta
 from unittest import mock
@@ -96,6 +97,23 @@ class UrgentTests(BoardTestCase):
         self.post("Sold", kind="sale")
         choices = {a["color"]: a["choices"][0] for a in self.bridge.run_once(DAYTIME).rung}
         self.assertEqual(choices, {"red": "Done", "green": "On it"})
+
+    def test_urgent_and_due_requests_keep_approve(self):
+        self.post("Refund?", priority="urgent")
+        self.post("Launch?", due=DAYTIME + MIN)
+        rung = self.bridge.run_once(DAYTIME).rung + self.bridge.run_once(DAYTIME + 2 * MIN).due
+        self.assertEqual([a["choices"] for a in rung], [bridge.APPROVE_CHOICES] * 3)
+
+    def test_page_is_rewritten_after_a_config_change(self):
+        self.post("On fire", priority="urgent")
+        self.bridge.run_once(DAYTIME)
+        self.bridge._reload_config_if_changed()
+        path = self.cfg.source_file
+        path.write_text(path.read_text(encoding="utf-8").replace("jason", "dana"), encoding="utf-8")
+        os.utime(path, (1, 1))
+        self.bridge._reload_config_if_changed()
+        self.bridge.run_once(DAYTIME + MIN)
+        self.assertIn("(0)", (self.board_path / "docs" / urgent.FILE_NAME).read_text(encoding="utf-8"))
 
     def test_bridge_keeps_the_page_and_writes_only_on_change(self):
         page = self.board_path / "docs" / urgent.FILE_NAME

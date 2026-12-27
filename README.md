@@ -213,7 +213,7 @@ digest starts with it.
 
 Seeing an alert doesn't finish it. Dismiss, Silence, a snooze, **On it**, **Later** and **Call me**
 stop the ringing and leave the item on the list (and in `waiting`). It leaves when you press
-**Done**, **Approve** or **Not now**, reply to it, or the thread is closed. The Done button needs
+**Done** (**Approve** or **Not now** on a request or blocker), reply to it, or the thread is closed. The Done button needs
 Agent Beacon 1.5.1 or later.
 
 ### Agents choose the alert
@@ -238,7 +238,7 @@ python switchboard.py post --from nyx --to jason --kind update --title "Draft re
   `--speak` has Beacon read it out loud. `--session LINK` makes the alert's Open button go to the
   agent's own chat (or set `agent_sessions` in the config once per agent).
 - Every alert has quick replies (Approve / Not now / Call me on a request; On it / Later / Call me
-  otherwise, plus Done on an urgent one). Your press, or a snooze, comes back into the thread as your signed note.
+  otherwise, with Done first on an urgent one). Your press, or a snooze, comes back into the thread as your signed note.
 - "Away for 2 hours" on Beacon's tray: agents see it (`away`) and timed beacons don't ring.
 - With no flags nothing changes: the table above still decides.
 - Limits stay: red and the loud sounds (`siren`, `urgent`) ring at most once per thread per hour,
@@ -252,7 +252,7 @@ by its file name without `.wav`. The bridge signs each alert's colour, sound and
 Beacon plays a sound file only when that signature checks out. This needs Agent Beacon 1.4 or
 later; older versions ring with their usual sound (and show purple as blue).
 
-A yellow `request` or `blocker` has **Approve** and **Not now** buttons. Beacon writes your
+A `request` or `blocker` has, whatever its colour, **Approve** and **Not now** buttons. Beacon writes your
 answer into the thread as a note with `source: agent-beacon-tray`, `in_reply_to` the request,
 and a signature made with the shared key in your local folder. That signed note is the only
 thing Switchboard treats as your answer; the command line can't write one, and the audit

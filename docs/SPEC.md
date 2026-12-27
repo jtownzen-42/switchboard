@@ -253,7 +253,7 @@ agent. Other alerts still go to Beacon, which holds them until the owner is back
 
 **Answers from the alert.** Every alert for a note carries its board target, signed (`board_sig`).
 A request or blocker shows **Approve**, **Not now** and **Call me**; anything else shows **On it**,
-**Later** and **Call me**. Whatever the owner presses, and a snooze ("⏰ Later": 5 or 15 minutes, an
+**Later** and **Call me**, with **Done** first when it is on the urgent list. Whatever the owner presses, and a snooze ("⏰ Later": 5 or 15 minutes, an
 hour, or until quiet hours end), comes back into the thread as a signed note from the owner
 (`source: agent-beacon-tray`), so the agent knows it was seen. Only Approve is `kind: approval`.
 

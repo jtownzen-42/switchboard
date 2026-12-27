@@ -154,6 +154,13 @@ def sign_style(payload: dict, key: bytes) -> str:
     return notes.SIGNATURE_PREFIX + hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def choices_for(note: Note, cfg: Config) -> List[str]:
+    """The buttons on a note's alert, whatever its colour: a question gets Approve and Not now."""
+    if note.kind in ("request", "blocker"):
+        return APPROVE_CHOICES
+    return URGENT_CHOICES if urgent.is_urgent(note, cfg.owner) else QUICK_CHOICES
+
+
 def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     rest = note.body.strip().split("\n", 1)[1].strip() if "\n" in note.body.strip() else ""
     message = note.summary
@@ -166,9 +173,7 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     choices = None
     if note.path is not None:
         # The owner can answer from the tray. Beacon writes the answer back as a signed note.
-        buttons = color == "yellow" or (note.wants_alert and color != "red")
-        choices = APPROVE_CHOICES if buttons and note.kind in ("request", "blocker") \
-            else URGENT_CHOICES if urgent.is_urgent(note, cfg.owner) else QUICK_CHOICES
+        choices = choices_for(note, cfg)
         extra = {"board_thread": note.thread, "board_note": note.path.name,
                  "board_reply_to": note.sender, "board_in_reply_to": note.id}
     if note.fields.get("alert_speak") == "yes":
@@ -422,7 +427,7 @@ class Bridge:
         payload = beacon.alert(alert_id=f"sb-due-{note.id}", color="red",
                                agent=f"Switchboard reminder: {note.sender}", message=message,
                                open_path=str(note.path) if note.path else "",
-                               choices=URGENT_CHOICES if extra else None, extra=extra, rings=notes.UNTIL_PRESSED)
+                               choices=choices_for(note, self.cfg) if extra else None, extra=extra, rings=notes.UNTIL_PRESSED)
         return signed(payload, self.cfg)
 
     def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict]) -> None:
@@ -517,6 +522,7 @@ class Bridge:
             return
         self.cfg = fresh
         self.board = Board(fresh)
+        self._urgent_text = None  # the owner or time zone may have changed
         self.addons.reload_if_changed(fresh)
         log.info("config reloaded from %s", fresh.source_file)
 
