@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import addons, beacon, config, files, heartbeat, notes, posting, sounds, state
+from . import addons, beacon, config, files, heartbeat, notes, posting, sounds, state, urgent
 from .board import Board, BoardError, note_files
 from .config import Config
 from .notes import Note, NoteError
@@ -52,6 +52,7 @@ DUE_GRACE = timedelta(hours=12)  # a due time missed by more than this (PC was o
 RED_LIMIT = timedelta(hours=1)  # one red ring per thread per hour; more urgent notes ring yellow
 APPROVE_CHOICES = ["Approve", "Not now", "Call me"]   # a request or blocker: the owner can say yes
 QUICK_CHOICES = ["On it", "Later", "Call me"]          # anything else: let the agent know it was seen
+URGENT_CHOICES = ["Done", "On it", "Later", "Call me"]  # on the urgent list: Done takes it off
 
 log = logging.getLogger("switchboard.bridge")
 
@@ -166,7 +167,8 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     if note.path is not None:
         # The owner can answer from the tray. Beacon writes the answer back as a signed note.
         buttons = color == "yellow" or (note.wants_alert and color != "red")
-        choices = APPROVE_CHOICES if buttons and note.kind in ("request", "blocker") else QUICK_CHOICES
+        choices = APPROVE_CHOICES if buttons and note.kind in ("request", "blocker") \
+            else URGENT_CHOICES if urgent.is_urgent(note, cfg.owner) else QUICK_CHOICES
         extra = {"board_thread": note.thread, "board_note": note.path.name,
                  "board_reply_to": note.sender, "board_in_reply_to": note.id}
     if note.fields.get("alert_speak") == "yes":
@@ -178,9 +180,13 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
                            message=message, open_path=open_path,
                            choices=choices, extra=extra, sound=sound, rings=rings_for(note))
+    return signed(payload, cfg)
+
+
+def signed(payload: dict, cfg: Config) -> dict:
     key = notes.load_key(cfg.beacon_key_path)
     if key is not None:
-        if choices:
+        if payload.get("choices"):
             payload["board_sig"] = sign_alert(payload, key)
         payload["alert_sig"] = sign_style(payload, key)
     return payload
@@ -194,6 +200,7 @@ class Bridge:
         self.settle_seconds = SETTLE_SECONDS
         self._config_seen_mtime: Optional[float] = None
         self.addons = addons.Addons(cfg)
+        self._urgent_text: Optional[str] = None  # what docs/URGENT.md says; None: write it again
 
     def load_state(self) -> Optional[dict]:
         data = state.load(self.state_path, None)
@@ -232,6 +239,7 @@ class Bridge:
             self._file_inbox(now, result)
 
         seen: Dict[str, str] = st["seen"]
+        new_notes = False
         stamp = notes.iso(now)
         if first_run:
             for folder in self.board.thread_folders(include_done=True):
@@ -268,6 +276,7 @@ class Bridge:
                         result.waiting.append(path.stem)
                         continue
                     st["broken"].pop(path.stem, None)
+                    new_notes = True
                     self._remember_due(note, st)
                     if not dry_run:
                         self.addons.fire("on_note", note)
@@ -302,7 +311,7 @@ class Bridge:
                     else:
                         self._send(payload, now, dry_run, result.rung)
 
-        self._ring_due(st, now, dry_run, result)
+        due_passed = self._ring_due(st, now, dry_run, result)
 
         if st["held"] and not self.cfg.in_quiet_hours(now):
             for item in st["held"]:
@@ -330,6 +339,8 @@ class Bridge:
 
         if not dry_run:
             self._save(st, now)
+            if new_notes or due_passed or self._urgent_text is None:
+                self._write_urgent(now)
             self.addons.tick()
         return result
 
@@ -344,7 +355,20 @@ class Bridge:
             return
         st["due"][note.id] = {"due": notes.iso(due), "thread": note.thread, "rung": ""}
 
-    def _ring_due(self, st: dict, now: datetime, dry_run: bool, result: PassResult) -> None:
+    def _write_urgent(self, now: datetime) -> None:
+        """Keeps docs/URGENT.md current. Read from the board only when something changed."""
+        try:
+            text = urgent.render(self.cfg, urgent.find(self.board, now), now)
+            if text != self._urgent_text:
+                urgent.write(self.cfg, text, now)
+            self._urgent_text = text
+        except OSError as e:
+            log.warning("could not write docs/%s, trying again next pass: %s", urgent.FILE_NAME, e)
+            self._urgent_text = None
+
+    def _ring_due(self, st: dict, now: datetime, dry_run: bool, result: PassResult) -> bool:
+        """Rings what is due. Returns True when a due time passed, so the urgent list changed."""
+        passed = False
         for note_id, item in sorted(st["due"].items(), key=lambda kv: kv[1]["due"]):
             if item.get("rung"):
                 continue
@@ -352,6 +376,7 @@ class Bridge:
             if due is None or due > now:
                 continue
             item["rung"] = notes.iso(now)
+            passed = True
             if now - due > DUE_GRACE:
                 log.info("due time long past (PC off?), not ringing: %s", note_id)
                 continue
@@ -362,23 +387,26 @@ class Bridge:
             note = next((n for n in thread.notes if n.id == note_id), None)
             if note is None:
                 continue
-            quiet = self.cfg.in_quiet_hours(now)
-            color = "red" if quiet and self.cfg.due_rings_in_quiet_hours else "yellow"
-            payload = self._due_alert(note, thread, color)
-            if color == "yellow" and quiet:
+            if urgent.settled(note, thread.notes[thread.notes.index(note) + 1:], self.cfg.owner):
+                log.info("due time came but it is already done, not ringing: %s", note_id)
+                continue
+            payload = self._due_alert(note, thread)
+            if self.cfg.in_quiet_hours(now) and not self.cfg.due_rings_in_quiet_hours:
                 st["held"].append({"thread": note.thread, "note": note.id, "alert": payload})
                 result.held.append(payload)
                 log.info("holding due reminder for quiet hours: %s", note_id)
             else:
                 self._send(payload, now, dry_run, result.due)
-                log.info("rang %s for due time: %s", color, note_id)
+                log.info("rang until pressed for due time: %s", note_id)
         cutoff = now - FORGET_AFTER
         for note_id, item in list(st["due"].items()):
             parsed = notes.parse_time(item["due"])
             if item.get("rung") and (parsed is None or parsed < cutoff):
                 del st["due"][note_id]
+        return passed
 
-    def _due_alert(self, note: Note, thread, color: str) -> dict:
+    def _due_alert(self, note: Note, thread) -> dict:
+        """Red, and rings until the owner presses something. One alert per deadline."""
         title = thread.first.summary if thread.first else note.thread
         message = f"Due now: {note.summary}"
         if note.summary != title:
@@ -387,9 +415,15 @@ class Bridge:
         if rest:
             message += "\n" + " ".join(rest.split())[:240]
         message += f"\nThread: {note.thread}"
-        return beacon.alert(alert_id=f"sb-due-{note.id}", color=color,
-                            agent=f"Switchboard reminder: {note.sender}", message=message,
-                            open_path=str(note.path) if note.path else "")
+        extra: Dict[str, str] = {}
+        if note.path is not None:
+            extra = {"board_thread": note.thread, "board_note": note.path.name,
+                     "board_reply_to": note.sender, "board_in_reply_to": note.id}
+        payload = beacon.alert(alert_id=f"sb-due-{note.id}", color="red",
+                               agent=f"Switchboard reminder: {note.sender}", message=message,
+                               open_path=str(note.path) if note.path else "",
+                               choices=URGENT_CHOICES if extra else None, extra=extra, rings=notes.UNTIL_PRESSED)
+        return signed(payload, self.cfg)
 
     def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict]) -> None:
         if not dry_run and self.addons.working:

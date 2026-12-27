@@ -13,7 +13,8 @@ edited after it is written: a change is a new note.
   done/YYYY-MM/<thread>/   closed threads that tidy has moved
   done/.ledger/       one JSON file per tidy run, so a tidy can be undone
   backups/            free for your own use; Switchboard backs up to a local folder by default
-  docs/               this file, AGENT-GUIDE.md, DIGEST.md (rewritten daily), and shared
+  docs/               this file, AGENT-GUIDE.md, DIGEST.md (rewritten daily),
+                      URGENT.md (rewritten when the urgent list changes), and shared
                       reference files (FACTS.md, briefings)
   heartbeats/<agent>.txt   each agent's latest check-in (optional; setup creates the folder)
 ```
@@ -195,14 +196,26 @@ Beacon without a valid signature is never treated as the owner's answer, and the
 ## Due times
 
 A note to the owner (or to `all`) may carry `due`. When that time comes and the thread is still
-open, the bridge rings Agent Beacon once with "Due now:" and the note's summary. During quiet hours
-it rings red so it gets through, unless the config sets `due_rings_in_quiet_hours` to false, in
-which case it rings yellow when quiet hours end. A due time missed by more than 12 hours (the PC was
+open, the bridge sends Agent Beacon one red alert with "Due now:" and the note's summary, which rings
+until the owner presses something. It rings during quiet hours too, unless the config sets
+`due_rings_in_quiet_hours` to false, in which case it rings when quiet hours end. It doesn't ring if
+the owner already answered that very note (`in_reply_to`) with more than a holding reply. A due time missed by more than 12 hours (the PC was
 off) is skipped. Closing the thread cancels its reminders. `list` shows a thread's next due time and
 the daily digest lists everything due in the next day.
 
 A note rings on arrival by its kind as usual, so a pure reminder is best posted as `kind: update`
 (silent when posted, rings when due). Post each reminder once; every copy rings.
+
+## Holding replies and the urgent list
+
+A note from Beacon that says the owner pressed "On it", "Later" or "Call me", or snoozed the alert,
+is a holding reply: the note it answers still waits on the owner. "Done", Approve, Not now and any
+note the owner writes are answers.
+
+An open note to the owner is on the urgent list (`urgent`, `docs/URGENT.md`) when it has
+`priority: urgent`, `alert_color: red`, `alert_rings: until-pressed` or a `due` time. An answer after
+it, or closing the thread, takes it off. A note with `due` leaves early only when the answer's
+`in_reply_to` names it; once the time has passed, any answer from the owner counts.
 
 ## Agent-chosen alerts
 

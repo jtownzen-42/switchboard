@@ -340,9 +340,9 @@ class DueTests(BoardTestCase):
         self.assertEqual(self.bridge.run_once(DAYTIME).rung, [])  # an update is silent on arrival
         self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(minutes=9)).due, [])
         rang = self.bridge.run_once(DAYTIME + timedelta(minutes=10)).due
-        self.assertEqual([(a["id"], a["color"]) for a in rang], [(f"sb-due-{note.id}", "yellow")])
+        self.assertEqual([(a["id"], a["color"]) for a in rang], [(f"sb-due-{note.id}", "red")])
         self.assertIn("Due now: PT at 11", rang[0]["message"])
-        self.assertNotIn("choices", rang[0])
+        self.assertEqual((rang[0]["rings"], rang[0]["choices"][0]), ("until-pressed", "Done"))
         self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(minutes=20)).due, [])
 
     def test_in_quiet_hours_it_rings_through_as_red(self):
@@ -361,7 +361,7 @@ class DueTests(BoardTestCase):
         self.assertEqual(quiet.due, [])
         self.assertEqual(len(quiet.held), 1)
         later = self.bridge.run_once(DAYTIME + timedelta(days=1))
-        self.assertEqual([a["color"] for a in later.released], ["yellow"])
+        self.assertEqual([a["color"] for a in later.released], ["red"])
 
     def test_closed_thread_or_other_recipient_does_not_ring(self):
         closed = self.remind(DAYTIME + timedelta(minutes=5), title="closed one")

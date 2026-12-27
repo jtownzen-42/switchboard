@@ -247,6 +247,15 @@ def is_owner_reply(note: Note, key: Optional[bytes]) -> bool:
     return note.fields.get("source") == BEACON_SOURCE and key is not None and signature_ok(note, key)
 
 
+HOLDING_RE = re.compile(r'^\S+ (?:pressed "(?:On it|Later|Call me)"|snoozed this alert) on Agent Beacon\b')
+
+
+def is_holding_reply(note: Note) -> bool:
+    """Beacon's note that the owner saw an alert but hasn't finished with it (On it, Later, Call me
+    or a snooze). It grants nothing, so it isn't an answer: what it replies to is still open."""
+    return note.fields.get("source") == BEACON_SOURCE and note.kind == "reply" and bool(HOLDING_RE.match(note.summary))
+
+
 def claims_beacon(note: Note) -> bool:
     return note.fields.get("source") == BEACON_SOURCE or note.kind == "approval"
 

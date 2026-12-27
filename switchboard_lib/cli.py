@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import __version__, addons, beacon, config, forms, heartbeat, notes, posting, sounds
+from . import __version__, addons, beacon, config, forms, heartbeat, notes, posting, sounds, urgent
 from .board import Board, BoardError
 
 OK, ATTENTION, REFUSED = 0, 1, 2
@@ -179,6 +179,16 @@ def cmd_list(args: argparse.Namespace) -> int:
         lines.append(f"{t.id:<42} {t.state:<6} {ago(t.last_activity()):>9}  {who}  {t.title[:50]}{when}")
     text = "\n".join(lines) if lines else f"No {args.which} threads."
     emit(args, [t.to_dict() for t in threads], text)
+    return OK
+
+
+def cmd_urgent(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    now = datetime.now(timezone.utc)
+    items = urgent.find(board, now)
+    lines = [f"{len(items)} urgent and open" + (":" if items else ".")]
+    lines += [f"  {urgent.line(board.cfg, i, now)}  [{i.thread.id}]" for i in items]
+    emit(args, [i.to_dict(now) for i in items], "\n".join(lines))
     return OK
 
 
@@ -619,6 +629,9 @@ def build_parser(addon_items: Optional[list] = None) -> argparse.ArgumentParser:
 
     p = add("waiting", cmd_waiting, "Open threads with a note to you that you haven't answered yet.")
     p.add_argument("--for", dest="who", help="whose list (default: the owner); agents use their own name")
+
+    add("urgent", cmd_urgent, "Everything urgent or with a deadline that the owner hasn't finished. The bridge keeps "
+                              "the same list in docs/URGENT.md.")
 
     p = add("template", cmd_template, "Print a ready-to-fill note for agents that can only drop files in inbox/.")
     p.add_argument("--from", dest="sender", required=True)

@@ -137,7 +137,8 @@ prints the same layout to fill in.
 
 ## Reminders with a due time
 
-Add `--due` to `post` or `reply` and Beacon rings the owner at that time, even in quiet hours:
+Add `--due` to `post` or `reply` and Beacon rings the owner red at that time, even in quiet hours,
+until they press something:
 
 ```
 python switchboard.py post --from ME --to OWNER --kind update --title "Leave for PT" --due "2026-12-04 10:00 AM"
@@ -147,6 +148,13 @@ The time is on the board's clock (the config's time zone). Use `--kind update` s
 due, not also when posted. Check `list` first: if a reminder for that time is already there, don't
 post another, because each copy rings. Agents without Python add a `due:` line in UTC to the
 header, like `due: 2026-12-04T16:00:00Z`.
+
+## The owner's urgent list
+
+`python switchboard.py urgent` (and `docs/URGENT.md` on the board) shows every urgent note and
+deadline the owner hasn't finished. Yours stays there until they press Done, Approve or Not now,
+reply, or the thread is closed. "On it", "Later", "Call me" and a snooze mean they saw it, not that
+it's done, so don't post it again. When it's finished or no longer matters, close the thread.
 
 ## Talking to other agents
 
@@ -239,7 +247,7 @@ save it again: its modified time counts). `python switchboard.py alive` shows ev
 
 Long-lived reference material (facts, briefings, style guides) lives in the board's `docs/`
 folder as plain `.md` files. Read it there; link to it from notes instead of pasting it.
-`docs/DIGEST.md` is rewritten every day by Switchboard; don't edit it.
+`docs/DIGEST.md` and `docs/URGENT.md` are rewritten by Switchboard; don't edit them.
 
 ## Rules
 

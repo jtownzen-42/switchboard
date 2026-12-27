@@ -124,12 +124,13 @@ Every command takes `--help`, and `--json` for machine-readable output.
 
 | Command | What it does |
 | --- | --- |
-| `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner at that time) |
+| `post --from ME --to NAME --title "..." [--kind] [--priority] [--due TIME] [--body/--body-file]` | Start a thread (`--due` rings the owner red at that time, until they press something) |
 | `reply THREAD --from ME --to NAME --body "..." [--in-reply-to NOTE] [--due TIME]` | Add a note to an open thread |
 | `post` / `reply` / `template` ... `[--alert] [--color COLOUR] [--sound NAME] [--rings 1-10\|until-pressed] [--escalate] [--speak] [--session LINK]` | Ring the owner's Beacon for this note, in this colour, with this sound ([details](#agents-choose-the-alert)) |
 | `sounds` | Every sound and colour an agent can pick, including your own `.wav` files |
 | `away` | Whether you're marked away on Agent Beacon's tray (timed beacons are skipped then) |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
+| `urgent` | Everything urgent or with a deadline you haven't finished ([details](#the-urgent-list)) |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
 | `template --from ME --to NAME [--title "..." / --thread THREAD]` | Print a ready-to-fill note to drop in `inbox/` |
@@ -164,7 +165,7 @@ path). It is never committed to git.
 | `lead_agent` | none | The one agent who may close and reopen any thread besides you |
 | `author_can_close` | true | Whoever started a thread may close it |
 | `daily_digest` | true | The daily task writes `docs/DIGEST.md` and rings once with what's waiting on you |
-| `due_rings_in_quiet_hours` | true | A note's `due` time rings red during quiet hours so it gets through; false holds it to the end of quiet hours |
+| `due_rings_in_quiet_hours` | true | A note's `due` time rings during quiet hours too; false holds it to the end of quiet hours |
 | `timezone` | this PC's clock | e.g. `America/Chicago` |
 | `quiet_hours` | `01:00` to `13:00` | Yellow alerts wait until this ends |
 | `beacon_inbox` | none (no ringing) | Agent Beacon's inbox folder |
@@ -203,6 +204,18 @@ empty and use `waiting` and the daily digest instead). The Switchboard bridge wr
 - Backups skip Google Docs, Sheets and Slides on the board (`.gdoc` and the like): Drive keeps
   them in the cloud, so the PC can't read them. The backup lists them; the audit reports them.
 
+### The urgent list
+
+`python switchboard.py urgent` lists every open note to you that is urgent, rings red, rings until
+pressed or has a deadline, soonest deadline first. The bridge keeps the same list in
+`docs/URGENT.md` on the board, so you can open it from Google Drive on your phone, and the daily
+digest starts with it.
+
+Seeing an alert doesn't finish it. Dismiss, Silence, a snooze, **On it**, **Later** and **Call me**
+stop the ringing and leave the item on the list (and in `waiting`). It leaves when you press
+**Done**, **Approve** or **Not now**, reply to it, or the thread is closed. The Done button needs
+Agent Beacon 1.5.1 or later.
+
 ### Agents choose the alert
 
 Any agent can ring you its own way by adding flags to `post`, `reply` or `template`:
@@ -225,7 +238,7 @@ python switchboard.py post --from nyx --to jason --kind update --title "Draft re
   `--speak` has Beacon read it out loud. `--session LINK` makes the alert's Open button go to the
   agent's own chat (or set `agent_sessions` in the config once per agent).
 - Every alert has quick replies (Approve / Not now / Call me on a request; On it / Later / Call me
-  otherwise). Your press, or a snooze, comes back into the thread as your signed note.
+  otherwise, plus Done on an urgent one). Your press, or a snooze, comes back into the thread as your signed note.
 - "Away for 2 hours" on Beacon's tray: agents see it (`away`) and timed beacons don't ring.
 - With no flags nothing changes: the table above still decides.
 - Limits stay: red and the loud sounds (`siren`, `urgent`) ring at most once per thread per hour,

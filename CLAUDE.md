@@ -18,6 +18,7 @@ python switchboard.py --help             # every CLI command; each has --help an
 - `notes.py` format, checks, HMAC signing. `board.py` paths and thread state. `posting.py` writes notes
 - `bridge.py` Beacon rules + inbox filing. `audit.py`, `tidy.py`, `backup.py`, `setup.py`, `status.py`
 - `forms.py` thread templates. `heartbeat.py` check-ins. `digest.py` daily digest (docs/DIGEST.md + one ring)
+- `urgent.py` the urgent list (`urgent`, docs/URGENT.md; the bridge rewrites it when it changes)
 - `addons.py` add-on loader: drop-in `addons/*.py`, hooks `on_load/on_note/on_ring/on_tick/on_daily`,
   `command_NAME` + `options_NAME`; errors are isolated. `addons/chat.py` chat rooms (board `chat/`).
   `addons/examples/` is not loaded. Guide: `docs/ADDONS.md`
