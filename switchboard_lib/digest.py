@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from . import audit, beacon, files, notes, state
+from . import audit, beacon, files, notes, state, urgent
 from .board import Board, BoardError, Thread
 from .config import Config
 
@@ -24,6 +24,7 @@ WINDOW = timedelta(days=1)
 @dataclass
 class Digest:
     when: datetime
+    urgent: List[urgent.Item] = field(default_factory=list)
     waiting: List[Tuple[Thread, notes.Note]] = field(default_factory=list)
     closed: List[Thread] = field(default_factory=list)
     coming: List[Tuple[Thread, notes.Note]] = field(default_factory=list)  # due in the next day
@@ -42,6 +43,8 @@ class Digest:
         if self.unreadable:
             return "The board can't be read: " + self.unreadable
         parts = []
+        if self.urgent:
+            parts.append(f"{len(self.urgent)} urgent")
         if self.waiting:
             parts.append(f"{len(self.waiting)} waiting on you")
         if self.closed:
@@ -53,7 +56,7 @@ class Digest:
         return "; ".join(parts) + "." if parts else "Nothing waiting on you, nothing closed, everyone's fine."
 
     def needs_owner(self) -> bool:
-        return bool(self.unreadable or self.waiting or self.issues)
+        return bool(self.unreadable or self.urgent or self.waiting or self.issues)
 
     def worth_ringing(self) -> bool:
         return self.needs_owner() or bool(self.closed)
@@ -64,6 +67,7 @@ class Digest:
     def to_dict(self) -> dict:
         return {
             "when": notes.iso(self.when), "headline": self.headline(), "unreadable": self.unreadable,
+            "urgent": [i.to_dict(self.when) for i in self.urgent],
             "waiting": [{"thread": t.id, "title": t.title, "from": n.sender, "kind": n.kind,
                          "since": n.fields.get("created", "")} for t, n in self.waiting],
             "closed": [{"thread": t.id, "title": t.title} for t in self.closed],
@@ -80,6 +84,7 @@ def build(cfg: Config, now: Optional[datetime] = None) -> Digest:
         return result
     result.issues = issues
     board = Board(cfg)
+    result.urgent = urgent.find(board, now)
     for thread in board.threads(include_done=True):
         note = thread.waiting_on(cfg.owner)
         if note is not None:
@@ -115,6 +120,9 @@ def render(cfg: Config, d: Digest) -> str:
         hours = (d.when - t).total_seconds() / 3600
         return f"{int(hours // 24)}d" if hours >= 24 else f"{int(hours)}h" if hours >= 1 else "<1h"
 
+    if d.urgent:
+        lines += [f"## Open and urgent ({len(d.urgent)})", ""]
+        lines += [f"- {urgent.line(cfg, i, d.when)}: `{i.thread.id}`" for i in d.urgent] + [""]
     lines.append(f"## Waiting on you ({len(d.waiting)})")
     lines.append("")
     lines += [f"- {t.title} ({n.kind} from {n.sender}, {ago(n.created)}): `{t.id}`" for t, n in d.waiting] or ["- Nothing."]
@@ -144,10 +152,12 @@ def write(cfg: Config, d: Digest) -> Optional[Path]:
 
 def short(d: Digest) -> str:
     lines = [d.headline()]
-    for t, n in d.waiting[:5]:
-        lines.append(f"- {t.title[:70]} ({n.sender})")
-    if len(d.waiting) > 5:
-        lines.append(f"- and {len(d.waiting) - 5} more")
+    urgent_notes = {i.note.id for i in d.urgent}
+    items = [f"- URGENT: {i.note.summary[:62]} ({i.note.sender})" for i in d.urgent]
+    items += [f"- {t.title[:70]} ({n.sender})" for t, n in d.waiting if n.id not in urgent_notes]
+    lines += items[:5]
+    if len(items) > 5:
+        lines.append(f"- and {len(items) - 5} more")
     return "\n".join(lines)
 
 

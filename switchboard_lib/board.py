@@ -76,6 +76,7 @@ class Thread:
 
     def waiting_on(self, name: str) -> Optional[notes.Note]:
         """The oldest note to `name` that `name` hasn't answered yet (posted nothing after), or None.
+        "On it", "Later", "Call me" and a snooze on Beacon are not answers: the note still waits.
 
         Closed threads wait on nobody.
         """
@@ -84,6 +85,8 @@ class Thread:
         oldest = None
         for note in self.notes:
             if note.sender == name:
+                if notes.is_holding_reply(note):
+                    continue
                 oldest = None  # anything before this was answered
             elif name in note.recipients and oldest is None:
                 oldest = note
