@@ -15,6 +15,9 @@ Rules (docs/SPEC.md has the full list):
     apart, stops if the owner dismisses or answers, then dismisses itself and logs it.
     `alert_escalate` retries it once, 10 minutes later, one colour higher (never red).
     While the owner is away (Beacon's tray), timed beacons are skipped unless red.
+  - `alert_rings: until-pressed` rings every 30 seconds until the owner presses something. It is one
+    alert, so it counts once against the red limit. It is never skipped: Beacon holds it while the
+    owner is away.
   - Every alert for a note carries the board target, signed, so the owner's quick replies
     (Approve / Not now / On it / Later / Call me) and snoozes come back as signed notes.
     Its Open button goes to the agent's session (the note's `session` link, or the config's
@@ -92,9 +95,16 @@ def classify(note: Note, cfg: Config) -> Optional[str]:
 
 
 def ring_count(note: Note) -> int:
-    """How many times a timed beacon rings (alert_rings), or 0 for an ordinary alert."""
+    """How many times a timed beacon rings (alert_rings), or 0 for any other alert."""
     value = note.fields.get("alert_rings", "")
     return int(value) if value.isdigit() and 1 <= int(value) <= notes.MAX_RINGS else 0
+
+
+def rings_for(note: Note) -> str:
+    """What Beacon gets as `rings`: "1" to "10", "until-pressed", or "" for an ordinary alert."""
+    if note.fields.get("alert_rings") == notes.UNTIL_PRESSED:
+        return notes.UNTIL_PRESSED
+    return str(ring_count(note) or "")
 
 
 def ring_style(note: Note, cfg: Config) -> Optional[Tuple[str, str, bool]]:
@@ -167,7 +177,7 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
     open_path = session or (str(note.path) if note.path else "")
     payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
                            message=message, open_path=open_path,
-                           choices=choices, extra=extra, sound=sound, rings=ring_count(note))
+                           choices=choices, extra=extra, sound=sound, rings=rings_for(note))
     key = notes.load_key(cfg.beacon_key_path)
     if key is not None:
         if choices:
@@ -283,7 +293,7 @@ class Bridge:
                             st["red"][note.thread] = stamp
                     payload = alert_for(note, color, self.cfg, sound)
                     if payload.get("rings"):
-                        log.info("timed beacon: %s rings for %s", payload["rings"], note.id)
+                        log.info("rings: %s for %s", payload["rings"], note.id)
                     hold = color == "yellow" or (chosen and color != "red")
                     if hold and self.cfg.in_quiet_hours(now):
                         st["held"].append({"thread": note.thread, "note": note.id, "alert": payload})

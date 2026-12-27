@@ -81,6 +81,8 @@ def alert_from(args: argparse.Namespace, cfg: config.Config) -> Optional[Dict[st
     raw_sound = getattr(args, "sound", None) or ""
     rings = getattr(args, "rings", None)
     speak, escalate = getattr(args, "speak", False), getattr(args, "escalate", False)
+    if escalate and rings == notes.UNTIL_PRESSED:
+        raise Refused(f"--escalate doesn't go with --rings {notes.UNTIL_PRESSED} (it never stops, so there is no retry)")
     if escalate and not rings:
         raise Refused("--escalate goes with --rings (it retries a timed beacon nobody answered)")
     if not (getattr(args, "alert", False) or color or raw_sound or rings or speak):
@@ -94,7 +96,7 @@ def alert_from(args: argparse.Namespace, cfg: config.Config) -> Optional[Dict[st
     if sound and not sounds.known(cfg, sound):
         print(f"Note: no sound called '{sound}' on this PC (see: python switchboard.py sounds); "
               "Beacon will play the usual sound unless the owner adds it.", file=sys.stderr)
-    if rings and color != "red":
+    if rings and rings != notes.UNTIL_PRESSED and color != "red":
         board = Board(cfg)
         away = heartbeat.owner_away(board)
         if away is not None:
@@ -331,7 +333,8 @@ def cmd_show(args: argparse.Namespace) -> int:
         if n.wants_alert:
             bits = [v for v in (n.fields.get("alert_color"), n.fields.get("alert_sound")) if v]
             if n.fields.get("alert_rings"):
-                bits.append(f"{n.fields['alert_rings']} rings")
+                rings = n.fields["alert_rings"]
+                bits.append("rings until pressed" if rings == notes.UNTIL_PRESSED else f"{rings} rings")
             tag += f" [alert {' / '.join(bits)}]" if bits else " [alert]"
         parts.append(f"--- {when}  {n.sender} -> {n.fields.get('to', '')}  {n.kind}{tag}  ({n.id})")
         parts.append(n.body)
@@ -562,10 +565,12 @@ def build_parser(addon_items: Optional[list] = None) -> argparse.ArgumentParser:
         g.add_argument("--escalate", action="store_true",
                        help="with --rings: if nobody answers, Beacon tries once more 10 minutes later, one "
                             "colour higher (never red)")
-        g.add_argument("--rings", type=int, choices=range(1, notes.MAX_RINGS + 1), metavar="1-10",
+        g.add_argument("--rings", choices=[str(n) for n in range(1, notes.MAX_RINGS + 1)] + [notes.UNTIL_PRESSED],
+                       metavar=f"1-{notes.MAX_RINGS}|{notes.UNTIL_PRESSED}",
                        help="timed beacon (implies --alert): ring this many times, 30 seconds apart, then "
                             "dismiss itself. Stops early if the owner dismisses or answers. For when you "
-                            "aren't sure the owner is around")
+                            "aren't sure the owner is around. until-pressed: ring every 30 seconds until the "
+                            "owner answers, dismisses, silences or snoozes it, for things that must not be missed")
 
     def session_option(p: argparse.ArgumentParser) -> None:
         p.add_argument("--session", help="https link to your own chat or session; the alert's Open "

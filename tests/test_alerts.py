@@ -234,6 +234,31 @@ class TimedBeaconTests(BoardTestCase):
         rung = self.bridge.run_once(DAYTIME).rung
         self.assertEqual([(r["color"], r["rings"]) for r in rung], [("yellow", "3")])
 
+    def test_until_pressed_from_the_command_line(self):
+        (self.local_dir / "beacon.key").write_text(KEY, encoding="utf-8")
+        code, out, _ = self.run_cli("post", "--from", "nyx", "--to", "jason", "--kind", "request",
+                                    "--title", "Drafts ready", "--rings", "until-pressed")
+        self.assertEqual(code, 0)
+        rung = self.bridge.run_once(DAYTIME).rung
+        self.assertEqual([(r["color"], r["rings"]) for r in rung], [("yellow", "until-pressed")])
+        self.assertEqual(rung[0]["alert_sig"], bridge.sign_style(rung[0], KEY.encode("ascii")))
+        code, _, err = self.run_cli("post", "--from", "nyx", "--to", "jason", "--title", "x",
+                                    "--rings", "until-pressed", "--escalate")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--escalate", err)
+
+    def test_until_pressed_red_counts_once_and_waits_out_quiet_hours_unless_red(self):
+        first = posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Deadline",
+                             now=QUIET, alert={"color": "red", "rings": "until-pressed"})
+        posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Drafts",
+                     now=QUIET, alert={"rings": "until-pressed"})
+        result = self.bridge.run_once(QUIET)
+        self.assertEqual([(r["color"], r["rings"]) for r in result.rung], [("red", "until-pressed")])
+        self.assertEqual([(h["color"], h["rings"]) for h in result.held], [("yellow", "until-pressed")])
+        posting.reply(self.board, first.thread, sender="nyx", to=["jason"], body="again",
+                      now=QUIET, alert={"color": "red", "rings": "until-pressed"})
+        self.assertEqual(self.bridge.run_once(QUIET).rung, [])  # the hourly limit: this one is yellow, so held
+
     def test_rings_must_be_1_to_10(self):
         for bad in ("0", "11", "two"):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
@@ -401,6 +426,14 @@ class FollowUpTests(BoardTestCase):
         self.assertEqual(len(result.skipped), 1)
         self.assertEqual(sorted(r["color"] for r in result.rung), ["red", "yellow"])
         self.assertEqual(sum(1 for r in result.rung if "rings" in r), 1)
+
+    def test_until_pressed_is_not_skipped_while_away(self):
+        self.set_away(DAYTIME + timedelta(hours=2))
+        posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Drafts",
+                     now=DAYTIME, alert={"rings": "until-pressed"})
+        result = self.bridge.run_once(DAYTIME)
+        self.assertEqual(result.skipped, [])
+        self.assertEqual(len(result.rung) + len(result.held), 1)
 
     def test_away_ends_by_itself(self):
         self.set_away(DAYTIME - timedelta(minutes=1))
