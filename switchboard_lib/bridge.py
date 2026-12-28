@@ -399,7 +399,7 @@ class Bridge:
             note = next((n for n in thread.notes if n.id == note_id), None)
             if note is None:
                 continue
-            if urgent.settled(note, thread.notes[thread.notes.index(note) + 1:], self.cfg.owner):
+            if urgent.settled(note, urgent.after(thread, note), self.cfg.owner):
                 log.info("due time came but it is already done, not ringing: %s", note_id)
                 continue
             payload = self._due_alert(note, thread)

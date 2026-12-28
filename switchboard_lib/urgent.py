@@ -49,6 +49,13 @@ def is_urgent(note: notes.Note, owner: str) -> bool:
         or note.fields.get("alert_rings") == notes.UNTIL_PRESSED
 
 
+def after(thread: Thread, note: notes.Note) -> List[notes.Note]:
+    """The notes after this one in its thread, plus any that name it in `in_reply_to`: an answer still
+    counts when the asker's clock ran ahead and the question sorts after it."""
+    at = thread.notes.index(note)
+    return thread.notes[at + 1:] + [n for n in thread.notes[:at] if n.fields.get("in_reply_to") == note.id]
+
+
 def settled(note: notes.Note, later: List[notes.Note], owner: str) -> bool:
     """Did the owner finish this one? `later` is every note after it in its thread."""
     for n in later:
@@ -68,8 +75,8 @@ def find(board: Board, now: Optional[datetime] = None) -> List[Item]:
     for thread in board.threads():
         if thread.is_closed:
             continue
-        for i, note in enumerate(thread.notes):
-            later = thread.notes[i + 1:]
+        for note in thread.notes:
+            later = after(thread, note)
             if note.sender == owner or not is_urgent(note, owner) or settled(note, later, owner):
                 continue
             held = [n for n in later if n.sender == owner and notes.is_holding_reply(n)

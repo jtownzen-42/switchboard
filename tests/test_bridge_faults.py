@@ -4,7 +4,7 @@ import time
 from datetime import timedelta
 from unittest import mock
 
-from switchboard_lib import beacon, notes, posting
+from switchboard_lib import beacon, notes, posting, urgent
 from switchboard_lib.bridge import EMPTY_DROP_SECONDS, Bridge
 from tests.helpers import DAYTIME, QUIET, BoardTestCase
 
@@ -105,3 +105,10 @@ class BridgeFaultTests(BoardTestCase):
         posting.reply(self.board, ask.thread, sender="nyx", to=["claude"], body="A", in_reply_to=ask.id,
                       now=DAYTIME + timedelta(minutes=6))
         self.assertIsNone(self.board.get(ask.thread).waiting_on("nyx"))
+
+    def test_urgent_note_stamped_ahead_leaves_the_list_once_answered(self):
+        ask = posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Q", priority="urgent",
+                           now=DAYTIME + timedelta(minutes=40))
+        self.assertEqual(len(urgent.find(self.board, DAYTIME)), 1)
+        posting.reply(self.board, ask.thread, sender="jason", to=["nyx"], body="Done", in_reply_to=ask.id, now=DAYTIME)
+        self.assertEqual(urgent.find(self.board, DAYTIME), [])
