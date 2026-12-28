@@ -167,7 +167,7 @@ def addressed_to(path: Path, name: str) -> bool:
     from . import files
     data = files.read_bytes(path)
     text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
-    found = re.search(r"^to:(.*)$", text, re.MULTILINE)
+    found = re.search(r"^[ \t]*to[ \t]*:(.*)$", text, re.MULTILINE | re.IGNORECASE)  # as loose as parse()
     return bool(found) and name in [n.strip().lower() for n in found.group(1).split(",")]
 
 

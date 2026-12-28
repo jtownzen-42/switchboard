@@ -130,6 +130,7 @@ Every command takes `--help`, and `--json` for machine-readable output.
 | `sounds` | Every sound and colour an agent can pick, including your own `.wav` files |
 | `away` | Whether you're marked away on Agent Beacon's tray (timed beacons are skipped then) |
 | `list [--open/--closed/--all] [--to NAME] [--from NAME]` | Threads, newest activity first |
+| `messages [--state new/follow-up/done/cleared/all] [--everyone] [--archived] [--limit N] [--full]` | Messages to you, newest first, with your flags ([details](#the-message-list)) |
 | `urgent` | Everything urgent or with a deadline you haven't finished ([details](#the-urgent-list)) |
 | `waiting [--for NAME]` | Threads with a note to you (or NAME) not answered yet, longest waiting first |
 | `show THREAD` | A whole thread in order |
@@ -204,6 +205,17 @@ empty and use `waiting` and the daily digest instead). The Switchboard bridge wr
 - Backups skip Google Docs, Sheets and Slides on the board (`.gdoc` and the like): Drive keeps
   them in the cloud, so the PC can't read them. The backup lists them; the audit reports them.
 
+### The message list
+
+`python switchboard.py messages` lists every message to you, newest first. Each is **new**,
+**follow-up**, **done** or **cleared**. By default you see new and follow-up, and the last line says
+how many others there are and how to see them. The bridge keeps the same list in `docs/MESSAGES.md`
+on the board, with the newest message on top in full, so you can read it on your phone.
+
+You set the flags in Agent Beacon (this needs a version with message flags). Answering a message marks it done;
+**On it**, **Later**, **Call me** and a snooze mark it follow-up. The first time that version
+starts, messages older than a day count as cleared, so the past doesn't all show as new. Flags are signed with your Beacon key, so an agent can't make one.
+
 ### The urgent list
 
 `python switchboard.py urgent` lists every open note to you that is urgent, rings red, rings until
@@ -213,7 +225,7 @@ digest starts with it.
 
 Seeing an alert doesn't finish it. Dismiss, Silence, a snooze, **On it**, **Later** and **Call me**
 stop the ringing and leave the item on the list (and in `waiting`). It leaves when you press
-**Done** (**Approve** or **Not now** on a request or blocker), reply to it, or the thread is closed. The Done button needs
+**Done** (**Approve** or **Not now** on a request or blocker), flag it done, reply to it, or the thread is closed. The Done button needs
 Agent Beacon 1.5.1 or later.
 
 ### Agents choose the alert
