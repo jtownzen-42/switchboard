@@ -82,13 +82,16 @@ class Thread:
         """
         if self.is_closed:
             return None
+        # A reply that names the note answers it, even if the sender's clock put it before the note.
+        answered = {n.fields.get("in_reply_to") for n in self.notes
+                    if n.sender == name and not notes.is_holding_reply(n)}
         oldest = None
         for note in self.notes:
             if note.sender == name:
                 if notes.is_holding_reply(note):
                     continue
                 oldest = None  # anything before this was answered
-            elif name in note.recipients and oldest is None:
+            elif name in note.recipients and oldest is None and note.id not in answered:
                 oldest = note
         return oldest
 

@@ -153,8 +153,22 @@ def parse(text: str, path: Optional[Path] = None) -> Note:
 
 
 def read(path: Path) -> Note:
+    """Reads a note file. One that isn't UTF-8 text comes back with a problem instead of raising, so
+    a single odd file (PowerShell's > writes UTF-16) can't stop everything else on the board."""
     from . import files
-    return parse(files.read_text(path), path)
+    try:
+        return parse(files.read_text(path), path)
+    except UnicodeDecodeError:
+        return Note({}, "", path, ["the file is not UTF-8 text; save it again as UTF-8"])
+
+
+def addressed_to(path: Path, name: str) -> bool:
+    """True if a note that failed its checks still has a `to:` line naming `name`."""
+    from . import files
+    data = files.read_bytes(path)
+    text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
+    found = re.search(r"^to:(.*)$", text, re.MULTILINE)
+    return bool(found) and name in [n.strip().lower() for n in found.group(1).split(",")]
 
 
 def parse_time(value: str) -> Optional[datetime]:
