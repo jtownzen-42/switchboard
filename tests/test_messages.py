@@ -4,7 +4,7 @@ from datetime import timedelta
 from unittest import mock
 
 from switchboard_lib import audit, bridge, files, flags, messages, notes, posting, tidy
-from tests.helpers import DAYTIME, BoardTestCase
+from tests.helpers import DAYTIME, QUIET, BoardTestCase
 from tests.test_tidy import age
 
 MIN = timedelta(minutes=1)
@@ -155,6 +155,53 @@ class StateTests(MessageCase):
         self.assertEqual(self.state(note), "done")
         self.flag(note.id, "new", DAYTIME + 3 * MIN)
         self.assertEqual(self.state(note), "new")
+
+    def test_audit_reports_flags_that_do_not_count(self):
+        good, forged, damaged = self.post("a"), self.post("b"), self.post("c")
+        self.flag(good.id, "done", DAYTIME)
+        self.flag(forged.id, "done", DAYTIME, key=b"cd" * 32)
+        (flags.folder(self.board) / f"{damaged.id}.txt").write_bytes(b"\xff\xfe")
+        bad = lambda: sorted(i.where for i in audit.run(self.cfg, DAYTIME + MIN) if i.category == "bad_flag")
+        self.assertEqual(bad(), sorted(f"docs/flags/{n.id}.txt" for n in (forged, damaged)))
+        listing = files.visible_children
+
+        def busy(folder):
+            if folder == flags.folder(self.board):
+                raise PermissionError("in use")
+            return listing(folder)
+        with mock.patch.object(files, "visible_children", busy):  # the rest of the audit still runs
+            self.assertEqual(bad(), [])
+        self.cfg.beacon_key_path.unlink()  # nothing can be checked, so nothing is reported
+        self.assertEqual(bad(), [])
+
+    def test_held_alerts_the_owner_finished_do_not_ring(self):
+        quiet, after = QUIET + MIN, QUIET + timedelta(hours=10)
+        watcher = bridge.Bridge(self.cfg)
+        watcher.settle_seconds = 0
+        watcher.run_once(QUIET)
+        names = ("open", "answered", "on it", "forged", "done", "cleared", "follow-up")
+        asked = {name: self.post(name, quiet, kind="request") for name in names}
+        self.assertEqual(len(watcher.run_once(quiet).held), len(names))
+        self.press(asked["answered"], "Approve", quiet + MIN, kind="approval")
+        self.press(asked["on it"], "On it", quiet + MIN)
+        self.press(asked["forged"], "Approve", quiet + MIN, sign=False, kind="approval")
+        for name in ("done", "cleared", "follow-up"):
+            self.flag(asked[name].id, name, quiet + MIN)
+        result = watcher.run_once(after)
+        self.assertEqual(sorted(result.dropped), sorted(asked[n].id for n in ("answered", "done", "cleared")))
+        self.assertEqual({r["message"].split("\n")[0] for r in result.released}, {"open", "on it", "forged", "follow-up"})
+
+    def test_clearing_a_message_does_not_cancel_its_held_deadline(self):
+        self.write_config(due_rings_in_quiet_hours=False)
+        watcher = bridge.Bridge(self.cfg)
+        watcher.settle_seconds = 0
+        watcher.run_once(QUIET - timedelta(hours=2))
+        kept, finished = (self.post(t, QUIET - timedelta(hours=1), due=QUIET) for t in ("kept", "finished"))
+        watcher.run_once(QUIET + MIN)
+        self.flag(kept.id, "cleared", QUIET + 2 * MIN)
+        self.flag(finished.id, "done", QUIET + 2 * MIN)
+        result = watcher.run_once(QUIET + timedelta(hours=10))
+        self.assertEqual([r["id"] for r in result.released], [f"sb-due-{kept.id}"])
 
     def test_audit_and_tidy_leave_flags_alone(self):
         note = self.post("a")

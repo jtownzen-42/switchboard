@@ -30,6 +30,17 @@ class DigestTests(BoardTestCase):
         self.assertIn("## Closed in the last day (1)", text)
         self.assertIn("- martha:", text)
 
+    def test_newest_first(self):
+        hour = timedelta(hours=1)
+        asks = [posting.post(self.board, sender="nyx", to=["jason"], kind="request", title=f"ask {i}",
+                             now=DAYTIME - (9 - i) * hour) for i in range(7)]
+        d = digest.build(self.cfg, DAYTIME)
+        self.assertEqual([t.id for t, _ in d.waiting], [a.thread for a in reversed(asks)])
+        self.assertIn("ask 6", digest.short(d).split("\n")[1])
+        for i, ask in enumerate(asks[:2]):
+            posting.close(self.board, ask.thread, sender="nyx", now=DAYTIME - (2 - i) * hour)
+        self.assertEqual([t.id for t in digest.build(self.cfg, DAYTIME).closed], [asks[1].thread, asks[0].thread])
+
     def test_send_writes_the_page_and_rings_once_a_day(self):
         posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="Yes?", now=DAYTIME)
         d = digest.build(self.cfg, DAYTIME)
