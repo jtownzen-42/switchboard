@@ -12,8 +12,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import __version__, addons, beacon, config, forms, heartbeat, notes, posting, sounds, urgent
+from . import __version__, addons, beacon, config, forms, heartbeat, messages, notes, posting, sounds, urgent
 from .board import Board, BoardError
+from .flags import Flags
 
 OK, ATTENTION, REFUSED = 0, 1, 2
 
@@ -49,6 +50,13 @@ def read_body(args: argparse.Namespace) -> str:
     if getattr(args, "body_file", None):
         return Path(args.body_file).read_text(encoding="utf-8-sig")
     return ""
+
+
+def count(text: str) -> int:
+    """An argparse type: a whole number, 1 or more."""
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a whole number, 1 or more")
+    return int(text)
 
 
 def open_board(args: argparse.Namespace) -> Board:
@@ -189,6 +197,39 @@ def cmd_urgent(args: argparse.Namespace) -> int:
     lines = [f"{len(items)} urgent and open" + (":" if items else ".")]
     lines += [f"  {urgent.line(board.cfg, i, now)}  [{i.thread.id}]" for i in items]
     emit(args, [i.to_dict(now) for i in items], "\n".join(lines))
+    return OK
+
+
+def cmd_messages(args: argparse.Namespace) -> int:
+    board = open_board(args)
+    flags = Flags(board)
+    everything = messages.collect(board, everyone=True, archived=args.archived, flags=flags)
+    states = messages.STATES if args.state == "all" else (args.state,) if args.state else messages.OPEN_STATES
+    in_scope = [m for m in everything if m.to_owner or args.everyone]
+    matching = [m for m in in_scope if m.state in states]
+    shown = matching[:args.limit]
+    # Say what is left out, so a filter never makes a message look missing.
+    hidden = {"over_limit": len(matching) - len(shown), "between_agents": len(everything) - len(in_scope),
+              **{s: sum(m.state == s for m in in_scope) for s in messages.STATES if s not in states}}
+    lines = [f"{len(shown)} message{'s' if len(shown) != 1 else ''} ({', '.join(states)})"
+             + (", newest first:" if shown else ".")]
+    for m in shown:
+        n = m.note
+        who = n.sender if m.to_owner else f"{n.sender} -> {n.fields.get('to', '')}"
+        tag = " URGENT" if n.priority == "urgent" else ""
+        lines.append(f"  {m.state:<9} {urgent.clock(board.cfg, n.created):<21} {who}{tag}: {n.summary}  [{m.thread.id}]")
+        if args.full:
+            lines += [f"      {line}".rstrip() for line in n.body.strip().splitlines()] + [""]
+    notes_out = [f"{hidden['over_limit']} older (--limit {len(matching)})"] if hidden["over_limit"] else []
+    notes_out += [f"{hidden[s]} {s} (--state {s})" for s in messages.STATES if hidden.get(s)]
+    if hidden["between_agents"]:
+        notes_out.append(f"{hidden['between_agents']} between agents (--everyone)")
+    lines.append("Not shown: " + ("; ".join(notes_out) if notes_out else "none")
+                 + ("." if args.archived else ". Threads already in done/ aren't counted (--archived)."))
+    if flags.key is None:
+        lines.append("No Beacon key on this computer, so the owner's flags and button presses can't be checked here.")
+    emit(args, {"messages": [m.to_dict() for m in shown], "hidden": hidden, "archived_included": args.archived,
+                "flags_checked": flags.key is not None}, "\n".join(lines))
     return OK
 
 
@@ -626,6 +667,14 @@ def build_parser(addon_items: Optional[list] = None) -> argparse.ArgumentParser:
     p.set_defaults(which="open")
     p.add_argument("--to", help="only threads whose latest note is to this name")
     p.add_argument("--from", dest="sender", help="only threads this name posted in")
+
+    p = add("messages", cmd_messages, "Messages to the owner, newest first, with their flags (new, follow-up, done, "
+                                      "cleared). The bridge keeps the same list in docs/MESSAGES.md.")
+    p.add_argument("--state", choices=messages.STATES + ("all",), help="only these (default: new and follow-up)")
+    p.add_argument("--everyone", action="store_true", help="also what agents wrote to each other")
+    p.add_argument("--archived", action="store_true", help="also threads already moved to done/")
+    p.add_argument("--limit", type=count, default=20, help="how many to show (default 20)")
+    p.add_argument("--full", action="store_true", help="show each whole message, not just its first line")
 
     p = add("waiting", cmd_waiting, "Open threads with a note to you that you haven't answered yet.")
     p.add_argument("--for", dest="who", help="whose list (default: the owner); agents use their own name")

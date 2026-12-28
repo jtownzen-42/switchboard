@@ -3,10 +3,11 @@
 An item is one note to the owner in an open thread that is `priority: urgent`, rings red, rings
 until pressed, or has a `due` time. Seeing it is not finishing it: Dismiss, Silence, a snooze,
 "On it", "Later" and "Call me" all leave it on the list (notes.is_holding_reply). It leaves when
-the owner answers (Done, Approve, Not now or a reply of their own) or the thread is closed.
+the owner answers (Done, Approve, Not now or a reply of their own), flags that note done (flags.py)
+or the thread is closed.
 
 A deadline is stricter, because one thread often holds several: only an answer to that very note
-(`in_reply_to`) settles it early. Once its time has passed, any answer from the owner does.
+(`in_reply_to`), or a done flag on it, settles it early. Once its time has passed, any answer from the owner does.
 
 `urgent` prints the list. The bridge keeps docs/URGENT.md on the board up to date, so it can be
 opened from Google Drive on a phone; it is rewritten only when the list changes.
@@ -21,6 +22,7 @@ from typing import List, Optional
 from . import files, notes
 from .board import Board, Thread
 from .config import Config
+from .flags import Flags
 
 FILE_NAME = "URGENT.md"
 
@@ -56,8 +58,10 @@ def after(thread: Thread, note: notes.Note) -> List[notes.Note]:
     return thread.notes[at + 1:] + [n for n in thread.notes[:at] if n.fields.get("in_reply_to") == note.id]
 
 
-def settled(note: notes.Note, later: List[notes.Note], owner: str) -> bool:
+def settled(note: notes.Note, later: List[notes.Note], owner: str, flags: Flags) -> bool:
     """Did the owner finish this one? `later` is every note after it in its thread."""
+    if flags.is_done(note.id):
+        return True
     for n in later:
         if n.sender != owner or notes.is_holding_reply(n):
             continue
@@ -68,16 +72,18 @@ def settled(note: notes.Note, later: List[notes.Note], owner: str) -> bool:
     return False
 
 
-def find(board: Board, now: Optional[datetime] = None) -> List[Item]:
+def find(board: Board, now: Optional[datetime] = None, *, flags: Optional[Flags] = None,
+         threads: Optional[List[Thread]] = None) -> List[Item]:
     """Open items: deadlines first, soonest first, then the rest, longest waiting first."""
     owner = board.cfg.owner
+    flags = flags or Flags(board)
     items = []
-    for thread in board.threads():
+    for thread in board.threads() if threads is None else threads:
         if thread.is_closed:
             continue
         for note in thread.notes:
             later = after(thread, note)
-            if note.sender == owner or not is_urgent(note, owner) or settled(note, later, owner):
+            if note.sender == owner or not is_urgent(note, owner) or settled(note, later, owner, flags):
                 continue
             held = [n for n in later if n.sender == owner and notes.is_holding_reply(n)
                     and n.fields.get("in_reply_to") in (None, "", note.id)]
@@ -105,7 +111,7 @@ def render(cfg: Config, items: List[Item], now: datetime) -> str:
     """The page, without the time it was written, so an unchanged list gives the same text."""
     lines = [f"# Open and urgent ({len(items)})", ""]
     lines += [f"- [ ] {line(cfg, i, now)}: `{i.thread.id}`" for i in items] or ["Nothing urgent is open."]
-    lines += ["", "_An item leaves this list when you press Done, Approve or Not now, reply to it, or its thread is "
+    lines += ["", "_An item leaves this list when you press Done, Approve or Not now, flag it done, reply to it, or its thread is "
                   "closed. Dismiss, Later, On it, Call me and a snooze leave it here. Switchboard rewrites this page "
                   "when the list changes; ticking a box does nothing._"]
     return "\n".join(lines) + "\n"

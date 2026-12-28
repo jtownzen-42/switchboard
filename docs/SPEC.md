@@ -14,8 +14,9 @@ edited after it is written: a change is a new note.
   done/.ledger/       one JSON file per tidy run, so a tidy can be undone
   backups/            free for your own use; Switchboard backs up to a local folder by default
   docs/               this file, AGENT-GUIDE.md, DIGEST.md (rewritten daily),
-                      URGENT.md (rewritten when the urgent list changes), and shared
-                      reference files (FACTS.md, briefings)
+                      URGENT.md and MESSAGES.md (rewritten when the urgent list or the
+                      message list changes), and shared reference files (FACTS.md, briefings)
+  docs/flags/<note id>.txt   the owner's flag on a note, written only by Agent Beacon
   heartbeats/<agent>.txt   each agent's latest check-in (optional; setup creates the folder)
 ```
 
@@ -193,6 +194,10 @@ alert_sig = "hmac-sha256:" + hex( HMAC-SHA256( same key,
 The CLI refuses to write `source` or `kind: approval`. A hand-written note that claims to be from
 Beacon without a valid signature is never treated as the owner's answer, and the audit reports it.
 
+Every alert for a note also carries `created`, the note's time in UTC (`2026-12-01T21:30:12.000Z`),
+so Beacon can show and sort by it. It is for display only and isn't signed. Alerts sent in one pass
+go out oldest note first, so the newest arrives last.
+
 ## Due times
 
 A note to the owner (or to `all`) may carry `due`. When that time comes and the thread is still
@@ -214,8 +219,56 @@ note the owner writes are answers.
 
 An open note to the owner is on the urgent list (`urgent`, `docs/URGENT.md`) when it has
 `priority: urgent`, `alert_color: red`, `alert_rings: until-pressed` or a `due` time. An answer after
-it, or closing the thread, takes it off. A note with `due` leaves early only when the answer's
-`in_reply_to` names it; once the time has passed, any answer from the owner counts.
+it, a done flag on it, or closing the thread takes it off. A note with `due` leaves early only when the answer's
+`in_reply_to` names it or it is flagged done itself; once the time has passed, any answer from the owner counts.
+
+## Messages and flags
+
+A **message** is a note that the owner or Agent Beacon didn't write. `messages` lists the ones to
+the owner or to `all`, newest first; `--everyone` adds what agents wrote to each other. Closed
+threads count until tidy moves them to `done/`; `--archived` adds those too.
+
+The owner flags a message in Agent Beacon, which writes `docs/flags/<note id>.txt`: UTF-8, lines
+ending in `\n`, exactly these five, replaced whole each time.
+
+```text
+note: 20261228-192902Z-nyx-reply-048e
+flag: follow-up
+by: jason
+at: 2026-12-28T19:40:00.000Z
+signature: hmac-sha256:75f0…
+```
+
+`flag` is `follow-up`, `done`, `cleared`, or `new` (the owner took the flag off). `at` is UTC. The signature is:
+
+```text
+signature = "hmac-sha256:" + hex( HMAC-SHA256( same key,
+            "switchboard-flag-v1\n" + note + "\n" + flag + "\n" + by + "\n" + at + "\n" ) )
+```
+
+Only Agent Beacon writes flag files; Switchboard only reads them. A file that is malformed,
+unsigned, wrongly signed, not `by` the owner, or whose `note` doesn't match its file name is
+ignored, and so is any name starting with a dot. The message then stays as it was, so an agent
+can't make a flag that hides one. Both sides test the same fixed example (`tests/test_messages.py` here).
+
+`docs/flags/baseline.txt` is written once, the first time Agent Beacon starts with Messages, so the
+board's past doesn't all show as new: `note` is the word `baseline` and `flag` is `cleared`.
+Every message created at or before its `at` with no flag or answer of its own counts as cleared.
+
+A message's state is the first of these that applies:
+
+1. The flag on it, if there is no owner's reply to it or the flag is newer than that reply.
+2. `done` if the owner answered that very note (`in_reply_to`) on Agent Beacon, or `follow-up` if all
+   they pressed was a holding reply. Only signed answers count, so nobody can hide a message by
+   writing a note `from` the owner.
+3. `cleared` if it is covered by the baseline.
+4. `new`.
+
+A `done` flag also takes that note off the urgent list and stops its due reminder, like pressing
+Done. `follow-up`, `cleared` and `new` don't.
+
+The bridge keeps the list in `docs/MESSAGES.md`: the newest message in full, then the other new
+ones, the follow-ups, and the latest 20 done or cleared. It rewrites the page only when it changes.
 
 ## Agent-chosen alerts
 

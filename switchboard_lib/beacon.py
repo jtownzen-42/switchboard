@@ -61,12 +61,13 @@ def alert(*, alert_id: str, color: str, agent: str, message: str, open_path: str
     return payload
 
 
-def send(cfg: Config, payload: dict, now: Optional[datetime] = None) -> Optional[Path]:
-    """Drops the alert in Beacon's inbox. Returns the file, or None when ringing is turned off."""
+def send(cfg: Config, payload: dict, now: Optional[datetime] = None, order: int = 0) -> Optional[Path]:
+    """Drops the alert in Beacon's inbox. Returns the file, or None when ringing is turned off.
+    `order` keeps alerts sent together in order by file name, which is how Beacon lists the folder."""
     if not cfg.beacon_inbox:
         return None
     now = now or datetime.now(timezone.utc)
-    name = f"switchboard-{now.astimezone(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{payload['id'][-40:]}.json"
+    name = f"switchboard-{now.astimezone(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{order:03d}-{payload['id'][-40:]}.json"
     path = cfg.beacon_inbox / name
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     return files.write_atomic(path, text, overwrite=True)
