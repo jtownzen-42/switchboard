@@ -251,14 +251,16 @@ unsigned, wrongly signed, not `by` the owner, or whose `note` doesn't match its 
 ignored, and so is any name starting with a dot. The message then stays as it was, so an agent
 can't make a flag that hides one. Both sides test the same fixed example (`tests/test_messages.py` here).
 
-`docs/flags/baseline.txt` is "Clear all": `note` is the word `baseline` and `flag` is `cleared`.
+`docs/flags/baseline.txt` is written once, the first time Agent Beacon starts with Messages, so the
+board's past doesn't all show as new: `note` is the word `baseline` and `flag` is `cleared`.
 Every message created at or before its `at` with no flag or answer of its own counts as cleared.
 
 A message's state is the first of these that applies:
 
 1. The flag on it, if there is no owner's reply to it or the flag is newer than that reply.
-2. `done` if the owner replied to that very note (`in_reply_to`), or `follow-up` if all they sent
-   was holding replies. A reply that claims to be from Beacon counts only with a valid signature.
+2. `done` if the owner answered that very note (`in_reply_to`) on Agent Beacon, or `follow-up` if all
+   they pressed was a holding reply. Only signed answers count, so nobody can hide a message by
+   writing a note `from` the owner.
 3. `cleared` if it is covered by the baseline.
 4. `new`.
 

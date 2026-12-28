@@ -131,7 +131,7 @@ class StateTests(MessageCase):
         typed = self.post("typed")
         posting.reply(self.board, typed.thread, sender="jason", to=["nyx"], body="Sure.", in_reply_to=typed.id,
                       now=DAYTIME + MIN)
-        self.assertEqual(self.state(typed), "done")
+        self.assertEqual(self.state(typed), "new")  # not signed: anyone could have written it
         loose = self.post("not named by the reply")
         posting.reply(self.board, loose.thread, sender="jason", to=["nyx"], body="Sure.", now=DAYTIME + MIN)
         self.assertEqual(self.state(loose), "new")

@@ -213,8 +213,8 @@ how many others there are and how to see them. The bridge keeps the same list in
 on the board, with the newest message on top in full, so you can read it on your phone.
 
 You set the flags in Agent Beacon (this needs a version with message flags). Answering a message marks it done;
-**On it**, **Later**, **Call me** and a snooze mark it follow-up. "Clear all" clears everything so
-far that you haven't flagged or answered. Flags are signed with your Beacon key, so an agent can't make one.
+**On it**, **Later**, **Call me** and a snooze mark it follow-up. The first time that version
+starts, messages older than a day count as cleared, so the past doesn't all show as new. Flags are signed with your Beacon key, so an agent can't make one.
 
 ### The urgent list
 

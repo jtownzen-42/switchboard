@@ -3,9 +3,9 @@
 A message is a note the owner or Agent Beacon didn't write. Its state comes from, in this order:
 
   1. the owner's flag on it (flags.py), unless they answered it after setting the flag
-  2. their answer to that very note (`in_reply_to`): done, or follow-up if all they pressed was
+  2. their signed answer (Agent Beacon) to that very note (`in_reply_to`): done, or follow-up if all they pressed was
      On it, Later, Call me or a snooze
-  3. "Clear all" on Agent Beacon: cleared, if the message is older than that
+  3. the baseline Agent Beacon wrote when it first started with Messages: cleared, if the message is older
   4. otherwise it is new
 
 `messages` prints the list. The bridge keeps docs/MESSAGES.md on the board up to date (rewritten
@@ -74,8 +74,8 @@ def collect(board: Board, *, everyone: bool = False, archived: bool = False, fla
     for thread in board.threads(include_done=archived) if threads is None else threads:
         replies: Dict[str, List[notes.Note]] = {}
         for note in thread.notes:
-            genuine = notes.is_owner_reply(note, flags.key) or (note.sender == owner and not notes.claims_beacon(note))
-            if genuine and note.fields.get("in_reply_to"):
+            # Only signed answers count: anyone can write `from: <owner>`, and that must not hide a message.
+            if notes.is_owner_reply(note, flags.key) and note.fields.get("in_reply_to"):
                 replies.setdefault(note.fields["in_reply_to"], []).append(note)
         for note in thread.notes:
             to_owner = owner in note.recipients or "all" in note.recipients

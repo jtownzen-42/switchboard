@@ -12,8 +12,8 @@ Only Agent Beacon writes these, when the owner presses a flag; Switchboard only 
 that is missing, malformed, unsigned, wrongly signed, not by the owner or named for another note is
 ignored, so the message stays new: an agent can't make a flag that hides a message from the owner.
 
-`baseline.txt` (note: baseline, flag: cleared) is "Clear all": every message created at or before
-its `at` that has no flag or answer of its own counts as cleared.
+`baseline.txt` (note: baseline, flag: cleared) is written once, when Agent Beacon first starts with
+Messages: every message created at or before its `at` with no flag or answer of its own is cleared.
 """
 from __future__ import annotations
 
