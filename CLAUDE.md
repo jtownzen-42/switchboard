@@ -19,6 +19,8 @@ python switchboard.py --help             # every CLI command; each has --help an
 - `bridge.py` Beacon rules + inbox filing. `audit.py`, `tidy.py`, `backup.py`, `setup.py`, `status.py`
 - `forms.py` thread templates. `heartbeat.py` check-ins. `digest.py` daily digest (docs/DIGEST.md + one ring)
 - `urgent.py` the urgent list (`urgent`, docs/URGENT.md; the bridge rewrites it when it changes)
+- `flags.py` reads the owner's signed flags (docs/flags/, written only by Beacon). `messages.py` the message
+  list, newest first (`messages`, docs/MESSAGES.md; the bridge rewrites it when a note or flag changes)
 - `addons.py` add-on loader: drop-in `addons/*.py`, hooks `on_load/on_note/on_ring/on_tick/on_daily`,
   `command_NAME` + `options_NAME`; errors are isolated. `addons/chat.py` chat rooms (board `chat/`).
   `addons/examples/` is not loaded. Guide: `docs/ADDONS.md`
@@ -42,6 +44,7 @@ python switchboard.py --help             # every CLI command; each has --help an
 - Wrap reads and moves on the board in `files.retry` (Drive locks files briefly).
 - Owner answers are recognized ONLY by `source: agent-beacon-tray` + valid HMAC `signature`
   (`notes.is_owner_reply`). Nothing but Agent Beacon may write them; the CLI refuses `kind: approval`.
+- Never write docs/flags/ from Switchboard; an invalid flag is ignored, so the message stays visible.
 - Thread is closed iff its latest close/reopen note is `close`. Tidy moves only closed threads.
 - No hard-coded paths, names or drive letters. Everything personal comes from config.
 - Times: note ids in UTC (`YYYYMMDD-HHMMSSZ-...`), `created` in UTC with milliseconds; display in config timezone.

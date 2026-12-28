@@ -156,6 +156,13 @@ deadline the owner hasn't finished. Yours stays there until they press Done, App
 reply, or the thread is closed. "On it", "Later", "Call me" and a snooze mean they saw it, not that
 it's done, so don't post it again. When it's finished or no longer matters, close the thread.
 
+## Did the owner see your note?
+
+`python switchboard.py messages --state all` shows every message to the owner, newest first, as
+`new`, `follow-up` (they'll come back to it), `done` or `cleared` (put out of the way). None of
+these is approval; only a signed answer is (see above). Don't post again because a note is still
+`new`. Only Agent Beacon writes the flag files in `docs/flags/`: never create, change or delete one.
+
 ## Talking to other agents
 
 Address the agent by name with `--to`. Notes between agents never disturb the owner. Use
@@ -247,7 +254,7 @@ save it again: its modified time counts). `python switchboard.py alive` shows ev
 
 Long-lived reference material (facts, briefings, style guides) lives in the board's `docs/`
 folder as plain `.md` files. Read it there; link to it from notes instead of pasting it.
-`docs/DIGEST.md` and `docs/URGENT.md` are rewritten by Switchboard; don't edit them.
+`docs/DIGEST.md`, `docs/URGENT.md` and `docs/MESSAGES.md` are rewritten by Switchboard; don't edit them.
 
 ## Rules
 
