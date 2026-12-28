@@ -95,3 +95,12 @@ class WakeTests(BoardTestCase):
         self.note()
         self.tick()
         self.assertEqual(self.sent, [])
+
+    def test_note_to_all_wakes_everyone_with_a_link_but_the_sender(self):
+        self.link()
+        self.note(to=("all",))
+        self.tick()
+        self.assertEqual(len(self.sent), 1)
+        self.note(sender="claude", to=("all",))
+        self.tick(20)
+        self.assertEqual(len(self.sent), 1)

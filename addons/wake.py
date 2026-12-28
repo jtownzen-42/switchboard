@@ -25,7 +25,7 @@ TIMEOUT_SECONDS = 10
 def on_note(sb, note):
     if note.kind not in sb.settings.get("kinds", KINDS):
         return
-    for agent in note.recipients:
+    for agent in sb.names if "all" in note.recipients else note.recipients:
         if agent != note.sender and _link(sb, agent):
             waiting = _state(sb, agent)["waiting"]
             if note.id not in waiting:

@@ -4,7 +4,7 @@ import time
 from datetime import timedelta
 from unittest import mock
 
-from switchboard_lib import beacon, notes, posting, urgent
+from switchboard_lib import beacon, files, notes, posting, urgent
 from switchboard_lib.bridge import EMPTY_DROP_SECONDS, Bridge
 from tests.helpers import DAYTIME, QUIET, BoardTestCase
 
@@ -78,6 +78,19 @@ class BridgeFaultTests(BoardTestCase):
         self.assertEqual([a["color"] for a in self.beacon_files()], ["yellow"])
         self.assertIn("couldn't be filed", self.beacon_files()[0]["message"])
         self.assertEqual(self.later(2).rung, [])
+
+    def test_owner_still_hears_when_the_reason_file_cannot_be_written(self):
+        self.drop("a.md", kind="chat")
+        real = files.write_atomic
+
+        def no_reason_file(path, data, **kwargs):
+            if path.name.endswith(".err.txt"):
+                raise PermissionError("locked")
+            return real(path, data, **kwargs)
+        with mock.patch.object(files, "write_atomic", no_reason_file):
+            result = self.later()
+        self.assertEqual(result.rejected, ["a.md"])
+        self.assertEqual(len(result.rung), 1)
 
     def test_rejected_note_between_agents_stays_silent(self):
         self.drop("a.md", to="claude", kind="chat")
