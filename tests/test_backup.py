@@ -17,6 +17,8 @@ class BackupTests(BoardTestCase):
         (self.board_path / "done" / ".ledger").mkdir(parents=True)
         (self.board_path / "done" / ".ledger" / "x-tidy.json").write_text("{}")
         (self.board_path / "threads" / ".tmp.half-written").write_text("skip me")
+        self.make_key()
+        self.flag(self.note.id, "done", DAYTIME)
         self.note_rel = f"threads/{self.note.thread}/{self.note.id}.md"
 
     def test_backup_is_verified_and_complete(self):
@@ -30,6 +32,7 @@ class BackupTests(BoardTestCase):
             names = set(zf.namelist())
         self.assertIn(self.note_rel, names)
         self.assertIn("done/.ledger/x-tidy.json", names)
+        self.assertIn(f"docs/flags/{self.note.id}.txt", names)
         self.assertNotIn("threads/.tmp.half-written", names)
         self.assertEqual(list(path.parent.glob(".tmp.*")), [])
 

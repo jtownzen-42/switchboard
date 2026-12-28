@@ -22,10 +22,12 @@ Rules (docs/SPEC.md has the full list):
     (Approve / Not now / On it / Later / Call me) and snoozes come back as signed notes.
     Its Open button goes to the agent's session (the note's `session` link, or the config's
     agent_sessions) when there is one, else to the note.
+  - Alerts sent in one pass go out oldest note first, so the newest is the last to arrive.
   - Each note rings at most once. On its very first start the bridge remembers everything already
     on the board and rings for none of it.
 
-The bridge also files notes dropped in inbox/ into their threads.
+The bridge also files notes dropped in inbox/ into their threads, and keeps docs/URGENT.md and
+docs/MESSAGES.md up to date.
 """
 from __future__ import annotations
 
@@ -40,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import addons, beacon, config, files, heartbeat, notes, posting, sounds, state, urgent
+from . import addons, beacon, config, files, flags, heartbeat, messages, notes, posting, sounds, state, urgent
 from .board import Board, BoardError, note_files
 from .config import Config
 from .notes import Note, NoteError
@@ -181,12 +183,18 @@ def alert_for(note: Note, color: str, cfg: Config, sound: str = "auto") -> dict:
         extra["speak"] = "1"
     if note.fields.get("alert_escalate") == "yes" and ring_count(note):
         extra["escalate"] = "1"
+    extra.update(created_field(note))
     session = note.fields.get("session") or cfg.agent_sessions.get(note.sender, "")
     open_path = session or (str(note.path) if note.path else "")
     payload = beacon.alert(alert_id=f"sb-{note.id}", color=color, agent=f"Switchboard: {note.sender}",
                            message=message, open_path=open_path,
                            choices=choices, extra=extra, sound=sound, rings=rings_for(note))
     return signed(payload, cfg)
+
+
+def created_field(note: Note) -> Dict[str, str]:
+    """When the note was written, for Beacon to show and sort by. Display only, so not signed."""
+    return {"created": notes.iso(note.created, millis=True)} if note.created else {}
 
 
 def signed(payload: dict, cfg: Config) -> dict:
@@ -206,8 +214,10 @@ class Bridge:
         self.settle_seconds = SETTLE_SECONDS
         self._config_seen_mtime: Optional[float] = None
         self.addons = addons.Addons(cfg)
+        self._pages: Dict[str, str] = {}  # what docs/URGENT.md and MESSAGES.md say; missing: write it again
+        self._flag_marks: Dict[str, Tuple[int, int]] = {}  # the flag files those pages were made from
         self._unsent: List[dict] = []  # alerts Beacon's inbox wouldn't take yet; tried again every pass
-        self._urgent_text: Optional[str] = None  # what docs/URGENT.md says; None: write it again
+        self._sent = 0  # alerts sent in this pass: numbers their file names, so Beacon lists them in this order
 
     def load_state(self) -> Optional[dict]:
         data = state.load(self.state_path, None)
@@ -244,6 +254,7 @@ class Bridge:
         st["board_problem"] = False
 
         self._unsent = st["unsent"]
+        self._sent = 0
         if not dry_run:
             waiting, self._unsent[:] = list(self._unsent), []
             for payload in waiting:
@@ -252,6 +263,7 @@ class Bridge:
 
         seen: Dict[str, str] = st["seen"]
         new_notes = False
+        outgoing: List[Tuple[dict, List[dict]]] = []  # alerts to send, and the result list each belongs in
         stamp = notes.iso(now)
         if first_run:
             for folder in self.board.thread_folders(include_done=True):
@@ -321,9 +333,9 @@ class Bridge:
                         result.held.append(payload)
                         log.info("holding %s for quiet hours: %s", color, note.id)
                     else:
-                        self._send(payload, now, dry_run, result.rung)
+                        outgoing.append((payload, result.rung))
 
-        due_passed = self._ring_due(st, now, dry_run, result)
+        due_passed = self._ring_due(st, now, outgoing, result)
 
         if st["held"] and not self.cfg.in_quiet_hours(now):
             for item in st["held"]:
@@ -332,8 +344,15 @@ class Bridge:
                     result.dropped.append(item["note"])
                     log.info("dropped held yellow, thread closed: %s", item["note"])
                 else:
-                    self._send(item["alert"], now, dry_run, result.released)
+                    if thread is not None and "created" not in item["alert"]:  # held by a version that didn't send it
+                        item["alert"].update(next((created_field(n) for n in thread.notes if n.id == item["note"]), {}))
+                    outgoing.append((item["alert"], result.released))
             st["held"] = []
+
+        # Oldest first: the newest message arrives last and ends up on top.
+        outgoing.sort(key=lambda pair: (pair[0].get("created", ""), pair[0]["id"]))
+        for payload, into in outgoing:
+            self._send(payload, now, dry_run, into)
 
         for thread_id, when in list(st["red"].items()):
             parsed = notes.parse_time(when)
@@ -351,8 +370,9 @@ class Bridge:
 
         if not dry_run:
             self._save(st, now)
-            if new_notes or due_passed or self._urgent_text is None:
-                self._write_urgent(now)
+            marks = self._read_flag_marks()
+            if new_notes or due_passed or len(self._pages) < 2 or marks != self._flag_marks:
+                self._write_pages(now, marks)
             self.addons.tick()
         return result
 
@@ -367,19 +387,36 @@ class Bridge:
             return
         st["due"][note.id] = {"due": notes.iso(due), "thread": note.thread, "rung": ""}
 
-    def _write_urgent(self, now: datetime) -> None:
-        """Keeps docs/URGENT.md current. Read from the board only when something changed."""
+    def _read_flag_marks(self) -> Dict[str, Tuple[int, int]]:
         try:
-            text = urgent.render(self.cfg, urgent.find(self.board, now), now)
-            if text != self._urgent_text:
-                urgent.write(self.cfg, text, now)
-            self._urgent_text = text
-        except OSError as e:
-            log.warning("could not write docs/%s, trying again next pass: %s", urgent.FILE_NAME, e)
-            self._urgent_text = None
+            return flags.marks(self.board)
+        except OSError:  # Drive is busy with the folder: look again next pass
+            return self._flag_marks
 
-    def _ring_due(self, st: dict, now: datetime, dry_run: bool, result: PassResult) -> bool:
-        """Rings what is due. Returns True when a due time passed, so the urgent list changed."""
+    def _write_pages(self, now: datetime, marks: Dict[str, Tuple[int, int]]) -> None:
+        """Keeps docs/URGENT.md and docs/MESSAGES.md current. Called only when something changed,
+        reads the board once for both, and writes a page only when its text is different."""
+        self._flag_marks = marks
+        try:
+            threads, found = self.board.threads(), flags.Flags(self.board)
+            texts = {urgent: urgent.render(self.cfg, urgent.find(self.board, now, flags=found, threads=threads), now),
+                     messages: messages.render(self.cfg, messages.collect(self.board, flags=found, threads=threads))}
+        except OSError as e:
+            log.warning("could not read the board for its pages, trying again next pass: %s", e)
+            self._pages = {}
+            return
+        for page, text in texts.items():
+            if text == self._pages.get(page.FILE_NAME):
+                continue
+            try:
+                page.write(self.cfg, text, now)
+                self._pages[page.FILE_NAME] = text
+            except OSError as e:
+                log.warning("could not write docs/%s, trying again next pass: %s", page.FILE_NAME, e)
+                self._pages.pop(page.FILE_NAME, None)
+
+    def _ring_due(self, st: dict, now: datetime, outgoing: List[Tuple[dict, List[dict]]], result: PassResult) -> bool:
+        """Queues an alert for what is due. Returns True when a due time passed, so the urgent list changed."""
         passed = False
         for note_id, item in sorted(st["due"].items(), key=lambda kv: kv[1]["due"]):
             if item.get("rung"):
@@ -399,7 +436,7 @@ class Bridge:
             note = next((n for n in thread.notes if n.id == note_id), None)
             if note is None:
                 continue
-            if urgent.settled(note, urgent.after(thread, note), self.cfg.owner):
+            if urgent.settled(note, urgent.after(thread, note), self.cfg.owner, flags.Flags(self.board)):
                 log.info("due time came but it is already done, not ringing: %s", note_id)
                 continue
             payload = self._due_alert(note, thread)
@@ -408,8 +445,8 @@ class Bridge:
                 result.held.append(payload)
                 log.info("holding due reminder for quiet hours: %s", note_id)
             else:
-                self._send(payload, now, dry_run, result.due)
-                log.info("rang until pressed for due time: %s", note_id)
+                outgoing.append((payload, result.due))
+                log.info("rings until pressed for due time: %s", note_id)
         cutoff = now - FORGET_AFTER
         for note_id, item in list(st["due"].items()):
             parsed = notes.parse_time(item["due"])
@@ -431,10 +468,11 @@ class Bridge:
         if note.path is not None:
             extra = {"board_thread": note.thread, "board_note": note.path.name,
                      "board_reply_to": note.sender, "board_in_reply_to": note.id}
+        extra.update(created_field(note))
         payload = beacon.alert(alert_id=f"sb-due-{note.id}", color="red",
                                agent=f"Switchboard reminder: {note.sender}", message=message,
                                open_path=str(note.path) if note.path else "",
-                               choices=choices_for(note, self.cfg) if extra else None, extra=extra, rings=notes.UNTIL_PRESSED)
+                               choices=choices_for(note, self.cfg) if note.path else None, extra=extra, rings=notes.UNTIL_PRESSED)
         return signed(payload, self.cfg)
 
     def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict]) -> None:
@@ -452,11 +490,12 @@ class Bridge:
         """Writes the alert. If Beacon's inbox is locked it waits for the next pass, so one failed
         write neither loses this alert nor makes the others in the pass ring again."""
         try:
-            beacon.send(self.cfg, payload, now)
+            beacon.send(self.cfg, payload, now, self._sent)
         except OSError as e:
             self._unsent.append(payload)
             log.warning("could not ring %s yet, trying again next pass: %s", payload["id"], e)
             return
+        self._sent += 1
         into.append(payload)
         log.info("rang %s: %s", payload["color"], payload["id"])
 
@@ -573,7 +612,7 @@ class Bridge:
             return
         self.cfg = fresh
         self.board = Board(fresh)
-        self._urgent_text = None  # the owner or time zone may have changed
+        self._pages = {}  # the owner or time zone may have changed
         self.addons.reload_if_changed(fresh)
         log.info("config reloaded from %s", fresh.source_file)
 

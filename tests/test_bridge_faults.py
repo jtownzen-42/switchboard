@@ -51,11 +51,11 @@ class BridgeFaultTests(BoardTestCase):
         first, second = self.drop("a.md", "One"), self.drop("b.md", "Two")
         real, calls = beacon.send, []
 
-        def flaky(cfg, payload, now=None):
+        def flaky(cfg, payload, now=None, order=0):
             calls.append(payload["id"])
             if len(calls) == 2:
                 raise PermissionError("locked")
-            return real(cfg, payload, now)
+            return real(cfg, payload, now, order)
         with mock.patch.object(beacon, "send", flaky):
             self.assertEqual(len(self.later().rung), 1)
         self.bridge = Bridge(self.cfg)  # survives a restart
@@ -63,6 +63,19 @@ class BridgeFaultTests(BoardTestCase):
         self.assertEqual(len(self.later(2).rung), 1)
         self.assertEqual(self.later(3).rung, [])
         self.assertEqual(sorted(a["id"] for a in self.beacon_files()), sorted([f"sb-{first.id}", f"sb-{second.id}"]))
+
+    def test_a_retried_ring_goes_before_this_pass_s_newer_ones(self):
+        first = self.drop("a.md", "One")
+        with mock.patch.object(beacon, "send", side_effect=PermissionError("locked")):
+            self.assertEqual(self.later().rung, [])
+        second = self.drop("b.md", "Two")
+        self.assertEqual(len(self.later(2).rung), 2)
+        self.assertEqual([a["id"] for a in self.beacon_files()], [f"sb-{first.id}", f"sb-{second.id}"])
+
+    def test_rejected_note_with_an_odd_to_line_still_rings(self):
+        for i, line in enumerate(("To: jason", "to : Jason", "  TO:nyx, jason")):
+            (self.board_path / "inbox" / f"odd{i}.md").write_text(f"from: nyx\n{line}\n\nHello\n", encoding="utf-8")
+        self.assertEqual(len(self.later().rung), 3)
 
     def test_locked_bad_drop_does_not_block_the_others(self):
         self.drop("a.md", kind="chat")

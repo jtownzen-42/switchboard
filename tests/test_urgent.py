@@ -63,6 +63,23 @@ class UrgentTests(BoardTestCase):
         posting.close(self.board, closed.thread, sender="nyx", now=DAYTIME + MIN)
         self.assertEqual(self.titles(), [])
 
+    def test_only_a_signed_done_flag_takes_it_off(self):
+        self.make_key()
+        note = self.post("PT", due=DAYTIME + timedelta(hours=1))
+        posting.reply(self.board, note.thread, sender="nyx", to=["jason"], kind="update", body="SNAP call",
+                      due=DAYTIME + timedelta(hours=2), now=DAYTIME + MIN)
+        for value in ("follow-up", "cleared", "new"):
+            self.flag(note.id, value, DAYTIME + MIN)
+            self.assertEqual(self.titles(), ["PT", "SNAP call"])
+        self.flag(note.id, "done", DAYTIME + MIN, key=b"cd" * 32)  # forged
+        self.assertEqual(self.titles(), ["PT", "SNAP call"])
+        self.bridge.run_once(DAYTIME + 2 * MIN)
+        self.flag(note.id, "done", DAYTIME + 3 * MIN)
+        self.assertEqual(self.titles(), ["SNAP call"])  # the other deadline stays
+        self.bridge.run_once(DAYTIME + 4 * MIN)
+        self.assertIn("(1)", (self.board_path / "docs" / urgent.FILE_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(self.bridge.run_once(DAYTIME + timedelta(hours=1, minutes=1)).due, [])
+
     def test_only_beacons_own_words_hold_an_item_open(self):
         note = self.post("Ship it?", priority="urgent")
         posting.reply(self.board, note.thread, sender="jason", to=["nyx"], now=DAYTIME + MIN,

@@ -126,6 +126,23 @@ class BridgeTests(BoardTestCase):
         self.assertEqual(len(self.beacon_files()), 3)
         self.assertEqual(self.bridge.run_once(QUIET + timedelta(hours=11)).released, [])
 
+    def test_alerts_in_one_pass_go_oldest_first_and_say_when_they_were_written(self):
+        self.bridge.run_once(QUIET)
+        minute = timedelta(minutes=1)
+        for i, title in enumerate(("zebra", "mango", "apple")):  # thread folders sort the other way round
+            posting.post(self.board, sender="nyx", to=["jason"], kind="request", title=title, now=QUIET + i * minute)
+        self.assertEqual(len(self.bridge.run_once(QUIET + 3 * minute).held), 3)
+        state = json.loads(self.bridge.state_path.read_text(encoding="utf-8"))
+        del state["held"][0]["alert"]["created"]  # held by an older version
+        self.bridge.state_path.write_text(json.dumps(state), encoding="utf-8")
+        posting.post(self.board, sender="nyx", to=["jason"], kind="request", title="aardvark", now=DAYTIME)
+        result = self.bridge.run_once(DAYTIME)
+        self.assertEqual((len(result.released), len(result.rung)), (3, 1))
+        sent = self.beacon_files()  # in file name order, as Beacon lists them
+        self.assertEqual([a["message"].split("\n")[0] for a in sent], ["zebra", "mango", "apple", "aardvark"])
+        self.assertEqual(sent[0]["created"], "2026-12-01T10:00:00.000Z")
+        self.assertEqual(sent[3]["created"], "2026-12-01T20:00:00.000Z")
+
     def test_reply_and_update_are_silent_close_is_green(self):
         self.start()
         note = self.post(title="ship it")

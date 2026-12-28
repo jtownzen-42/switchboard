@@ -11,7 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
-from switchboard_lib import cli, config, files
+from switchboard_lib import cli, config, files, flags, notes
 from switchboard_lib.board import TOP_FOLDERS, Board
 
 files._sleep = lambda seconds: None  # retries run instantly in tests
@@ -53,6 +53,20 @@ class BoardTestCase(unittest.TestCase):
         self.config_path.write_text(json.dumps(self.raw_config), encoding="utf-8")
         self.cfg = config.load(str(self.config_path))
         self.board = Board(self.cfg)
+
+    def make_key(self) -> bytes:
+        """The Beacon key, as setup would make it."""
+        self.local_dir.mkdir(parents=True, exist_ok=True)
+        self.cfg.beacon_key_path.write_text("ab" * 32, encoding="utf-8")
+        return b"ab" * 32
+
+    def flag(self, note_id: str, value: str, when: datetime, *, key: bytes = b"ab" * 32, by: str = "jason", **changes):
+        """What Agent Beacon writes when the owner presses a flag. `changes` breaks a line on purpose."""
+        fields = {"note": note_id, "flag": value, "by": by, "at": notes.iso(when, millis=True)}
+        fields["signature"] = flags.sign(*fields.values(), key)
+        fields.update(changes)
+        text = "".join(f"{k}: {v}\n" for k, v in fields.items() if v is not None)
+        return files.write_atomic(flags.folder(self.board) / f"{note_id}.txt", text, overwrite=True)
 
     def run_cli(self, *argv: str, stdin: str = ""):
         """Runs the CLI like a user would. Returns (exit code, stdout, stderr)."""
