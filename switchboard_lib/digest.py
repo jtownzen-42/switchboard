@@ -97,8 +97,8 @@ def build(cfg: Config, now: Optional[datetime] = None) -> Digest:
         closed = thread.closed_at() if thread.is_closed else None
         if closed and now - WINDOW < closed <= now:
             result.closed.append(thread)
-    result.waiting.sort(key=lambda pair: pair[1].sort_key())
-    result.closed.sort(key=lambda t: t.closed_at())
+    result.waiting.sort(key=lambda pair: pair[1].sort_key(), reverse=True)  # newest first, like Messages
+    result.closed.sort(key=lambda t: t.closed_at(), reverse=True)
     result.coming.sort(key=lambda pair: pair[1].due)
     return result
 
