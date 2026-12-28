@@ -154,7 +154,11 @@ def parse(text: str, path: Optional[Path] = None) -> Note:
 
 def read(path: Path) -> Note:
     from . import files
-    return parse(files.read_text(path), path)
+    try:
+        text = files.read_text(path)
+    except UnicodeDecodeError:  # for example UTF-16, which Windows PowerShell 5 writes by default
+        return Note({}, "", path, ["the file is not UTF-8 text; save it as UTF-8"])
+    return parse(text, path)
 
 
 def parse_time(value: str) -> Optional[datetime]:

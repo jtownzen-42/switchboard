@@ -49,6 +49,8 @@ VERSION = 1
 SETTLE_SECONDS = 5           # a file changed more recently than this may still be syncing
 FORGET_AFTER = timedelta(days=120)
 DUE_GRACE = timedelta(hours=12)  # a due time missed by more than this (PC was off) is skipped, not rung
+# Inbox files that are surely someone's note but can't be filed: the sender gets a reason, the file stays.
+WRONG_TYPE_SUFFIXES = files.GOOGLE_NATIVE_SUFFIXES | {".txt", ".markdown"}
 RED_LIMIT = timedelta(hours=1)  # one red ring per thread per hour; more urgent notes ring yellow
 APPROVE_CHOICES = ["Approve", "Not now", "Call me"]   # a request or blocker: the owner can say yes
 QUICK_CHOICES = ["On it", "Later", "Call me"]          # anything else: let the agent know it was seen
@@ -65,6 +67,7 @@ class PassResult:
     dropped: List[str] = field(default_factory=list)     # held alerts dropped because the thread closed
     filed: List[str] = field(default_factory=list)       # inbox drops filed into threads
     rejected: List[str] = field(default_factory=list)    # inbox drops moved to inbox/rejected/
+    unreadable: List[str] = field(default_factory=list)  # drops of a type Switchboard can't file (Google Docs, .txt)
     waiting: List[str] = field(default_factory=list)     # notes that fail their check; retried each pass
     due: List[dict] = field(default_factory=list)        # reminders rung because their due time came
     skipped: List[str] = field(default_factory=list)     # timed beacons skipped: the owner is away
@@ -202,13 +205,21 @@ class Bridge:
         self.cfg = cfg
         self.board = Board(cfg)
         self.state_path = cfg.local_dir / "bridge_state.json"
+        self.state_copy = cfg.local_dir / "bridge_state.copy.json"  # used only if the first one is damaged
         self.settle_seconds = SETTLE_SECONDS
         self._config_seen_mtime: Optional[float] = None
         self.addons = addons.Addons(cfg)
         self._urgent_text: Optional[str] = None  # what docs/URGENT.md says; None: write it again
 
     def load_state(self) -> Optional[dict]:
-        data = state.load(self.state_path, None)
+        """What the bridge remembers, or None on its very first start. A file that is there but can't
+        be opened raises (the next pass tries again): treating it as a first start would mark every
+        new note as already seen, and those notes would never ring."""
+        try:
+            data = state.load_strict(self.state_path)
+        except ValueError:
+            log.error("%s is damaged, using the copy", self.state_path.name)
+            data = state.load(self.state_copy, None)
         if isinstance(data, dict) and data.get("version") == VERSION:
             data.setdefault("seen", {})
             data.setdefault("held", [])
@@ -281,6 +292,8 @@ class Bridge:
                         result.waiting.append(path.stem)
                         continue
                     st["broken"].pop(path.stem, None)
+                    if note.created and now - note.created > FORGET_AFTER:
+                        continue  # old news: its "seen" entry expired, or an old thread was reopened
                     new_notes = True
                     self._remember_due(note, st)
                     if not dry_run:
@@ -392,7 +405,7 @@ class Bridge:
             note = next((n for n in thread.notes if n.id == note_id), None)
             if note is None:
                 continue
-            if urgent.settled(note, thread.notes[thread.notes.index(note) + 1:], self.cfg.owner):
+            if urgent.settled(note, thread.after(note), self.cfg.owner):
                 log.info("due time came but it is already done, not ringing: %s", note_id)
                 continue
             payload = self._due_alert(note, thread)
@@ -473,28 +486,54 @@ class Bridge:
             # so "age < 0" would wrongly hold it back.
             return False
         try:
-            return time.time() - path.stat().st_mtime < self.settle_seconds
+            age = time.time() - path.stat().st_mtime
+            return -self.settle_seconds <= age < self.settle_seconds  # far in the future: a wrong clock, not a fresh file
         except OSError:
             return True
 
     def _file_inbox(self, now: datetime, result: PassResult) -> None:
         for path in files.visible_children(self.board.inbox):
-            if not path.is_file() or path.suffix != ".md" or self._too_fresh(path, now):
+            if not path.is_file() or self._too_fresh(path, now):
+                continue
+            if path.suffix.lower() != ".md":
+                if path.suffix.lower() in WRONG_TYPE_SUFFIXES:
+                    self._explain_wrong_type(path, now, result)
                 continue
             try:
                 note = posting.file_drop(self.board, path)
                 result.filed.append(note.id)
                 log.info("filed inbox drop %s into %s", path.name, note.thread)
             except NoteError as e:
-                posting.reject_drop(self.board, path, str(e), now)
+                try:
+                    posting.reject_drop(self.board, path, str(e), now)
+                except OSError as err:  # locked by Drive: the other drops must still be filed
+                    log.warning("could not move rejected drop %s yet: %s", path.name, err)
+                    continue
                 result.rejected.append(path.name)
                 log.warning("rejected inbox drop %s: %s", path.name, e)
             except OSError as e:
                 log.warning("could not file inbox drop %s yet: %s", path.name, e)
 
+    def _explain_wrong_type(self, path: Path, now: datetime, result: PassResult) -> None:
+        """Says once, in inbox/rejected/, why this drop will never be filed. The file isn't touched."""
+        reason = self.board.rejected / (path.name + ".err.txt")
+        if reason.exists():
+            return
+        what = "a Google Doc" if files.is_google_native(path) else f"a {path.suffix} file"
+        try:
+            files.write_atomic(reason, f"Not filed {notes.iso(now)}: {path.name} is {what}, and nobody on the board "
+                                       "was told about it.\n\nUpload the note again as a plain .md file (text/markdown, "
+                                       "conversion to Google Docs turned off).\n")
+        except OSError as e:
+            log.warning("could not explain inbox drop %s yet: %s", path.name, e)
+            return
+        result.unreadable.append(path.name)
+        log.warning("inbox drop %s can't be filed: it is %s", path.name, what)
+
     def _save(self, st: dict, now: datetime) -> None:
         st["last_pass"] = notes.iso(now)
         state.save(self.state_path, st)
+        state.save(self.state_copy, st)
 
     def _config_mtime(self) -> Optional[float]:
         src = self.cfg.source_file
