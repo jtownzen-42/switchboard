@@ -23,6 +23,7 @@ python switchboard.py --help             # every CLI command; each has --help an
   list, newest first (`messages`, docs/MESSAGES.md; the bridge rewrites it when a note or flag changes)
 - `addons.py` add-on loader: drop-in `addons/*.py`, hooks `on_load/on_note/on_ring/on_tick/on_daily`,
   `command_NAME` + `options_NAME`; errors are isolated. `addons/chat.py` chat rooms (board `chat/`).
+  `addons/wake.py` starts a cloud agent when a note for it is filed (off until it has a link).
   `addons/examples/` is not loaded. Guide: `docs/ADDONS.md`
 - `demo/` a made-up board for trying it; rebuild with `python scripts/make_demo.py` (tests check it)
 - `files.py` atomic writes, retries, hidden-file rules. `config.py` config loading and quiet hours

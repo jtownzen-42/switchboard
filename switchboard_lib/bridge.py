@@ -49,6 +49,7 @@ from .notes import Note, NoteError
 
 VERSION = 1
 SETTLE_SECONDS = 5           # a file changed more recently than this may still be syncing
+EMPTY_DROP_SECONDS = 600     # an empty inbox file gets this long to be filled in before it is rejected
 FORGET_AFTER = timedelta(days=120)
 DUE_GRACE = timedelta(hours=12)  # a due time missed by more than this (PC was off) is skipped, not rung
 RED_LIMIT = timedelta(hours=1)  # one red ring per thread per hour; more urgent notes ring yellow
@@ -215,6 +216,8 @@ class Bridge:
         self.addons = addons.Addons(cfg)
         self._pages: Dict[str, str] = {}  # what docs/URGENT.md and MESSAGES.md say; missing: write it again
         self._flag_marks: Dict[str, Tuple[int, int]] = {}  # the flag files those pages were made from
+        self._unsent: List[dict] = []  # alerts Beacon's inbox wouldn't take yet; tried again every pass
+        self._sent = 0  # alerts sent in this pass: numbers their file names, so Beacon lists them in this order
 
     def load_state(self) -> Optional[dict]:
         data = state.load(self.state_path, None)
@@ -224,6 +227,7 @@ class Bridge:
             data.setdefault("red", {})
             data.setdefault("broken", {})
             data.setdefault("due", {})
+            data.setdefault("unsent", [])
             return data
         return None
 
@@ -234,7 +238,7 @@ class Bridge:
         first_run = st is None
         if st is None:
             st = {"version": VERSION, "seen": {}, "held": [], "red": {}, "broken": {}, "due": {},
-                  "started": notes.iso(now)}
+                  "unsent": [], "started": notes.iso(now)}
 
         try:
             self.board.check_readable()
@@ -249,8 +253,13 @@ class Bridge:
             return result
         st["board_problem"] = False
 
+        self._unsent = st["unsent"]
+        self._sent = 0
         if not dry_run:
-            self._file_inbox(now, result)
+            waiting, self._unsent[:] = list(self._unsent), []
+            for payload in waiting:
+                self._deliver(payload, now, result.rung)
+            self._file_inbox(now, result, st)
 
         seen: Dict[str, str] = st["seen"]
         new_notes = False
@@ -330,20 +339,20 @@ class Bridge:
 
         if st["held"] and not self.cfg.in_quiet_hours(now):
             for item in st["held"]:
-                thread = self.board.get(item["thread"])
-                if thread is None or thread.is_closed:
+                thread = self.board.get(item["thread"]) if item["thread"] else None
+                if item["thread"] and (thread is None or thread.is_closed):
                     result.dropped.append(item["note"])
                     log.info("dropped held yellow, thread closed: %s", item["note"])
                 else:
-                    if "created" not in item["alert"]:  # held by a version that didn't send it
+                    if thread is not None and "created" not in item["alert"]:  # held by a version that didn't send it
                         item["alert"].update(next((created_field(n) for n in thread.notes if n.id == item["note"]), {}))
                     outgoing.append((item["alert"], result.released))
             st["held"] = []
 
         # Oldest first: the newest message arrives last and ends up on top.
         outgoing.sort(key=lambda pair: (pair[0].get("created", ""), pair[0]["id"]))
-        for order, (payload, into) in enumerate(outgoing):
-            self._send(payload, now, dry_run, into, order)
+        for payload, into in outgoing:
+            self._send(payload, now, dry_run, into)
 
         for thread_id, when in list(st["red"].items()):
             parsed = notes.parse_time(when)
@@ -427,8 +436,7 @@ class Bridge:
             note = next((n for n in thread.notes if n.id == note_id), None)
             if note is None:
                 continue
-            if urgent.settled(note, thread.notes[thread.notes.index(note) + 1:], self.cfg.owner,
-                              flags.Flags(self.board)):
+            if urgent.settled(note, urgent.after(thread, note), self.cfg.owner, flags.Flags(self.board)):
                 log.info("due time came but it is already done, not ringing: %s", note_id)
                 continue
             payload = self._due_alert(note, thread)
@@ -467,15 +475,29 @@ class Bridge:
                                choices=choices_for(note, self.cfg) if note.path else None, extra=extra, rings=notes.UNTIL_PRESSED)
         return signed(payload, self.cfg)
 
-    def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict], order: int = 0) -> None:
+    def _send(self, payload: dict, now: datetime, dry_run: bool, into: List[dict]) -> None:
         if not dry_run and self.addons.working:
             payload = self._addon_ring(payload)
             if payload is None:
                 return
-        if not dry_run:
-            beacon.send(self.cfg, payload, now, order)
+        if dry_run:
+            into.append(payload)
+            log.info("would ring %s: %s", payload["color"], payload["id"])
+        else:
+            self._deliver(payload, now, into)
+
+    def _deliver(self, payload: dict, now: datetime, into: List[dict]) -> None:
+        """Writes the alert. If Beacon's inbox is locked it waits for the next pass, so one failed
+        write neither loses this alert nor makes the others in the pass ring again."""
+        try:
+            beacon.send(self.cfg, payload, now, self._sent)
+        except OSError as e:
+            self._unsent.append(payload)
+            log.warning("could not ring %s yet, trying again next pass: %s", payload["id"], e)
+            return
+        self._sent += 1
         into.append(payload)
-        log.info("%s %s: %s", "would ring" if dry_run else "rang", payload["color"], payload["id"])
+        log.info("rang %s: %s", payload["color"], payload["id"])
 
     def _addon_ring(self, payload: dict) -> Optional[dict]:
         """Lets add-ons see an alert before it rings: they may keep it quiet (return False) or
@@ -514,20 +536,51 @@ class Bridge:
         except OSError:
             return True
 
-    def _file_inbox(self, now: datetime, result: PassResult) -> None:
+    def _file_inbox(self, now: datetime, result: PassResult, st: dict) -> None:
         for path in files.visible_children(self.board.inbox):
-            if not path.is_file() or path.suffix != ".md" or self._too_fresh(path, now):
+            if not path.is_file() or path.suffix != ".md" or self._too_fresh(path, now) \
+                    or self._still_empty(path):
                 continue
             try:
                 note = posting.file_drop(self.board, path)
                 result.filed.append(note.id)
                 log.info("filed inbox drop %s into %s", path.name, note.thread)
             except NoteError as e:
-                posting.reject_drop(self.board, path, str(e), now)
-                result.rejected.append(path.name)
-                log.warning("rejected inbox drop %s: %s", path.name, e)
+                self._reject(path, str(e), now, result, st)
             except OSError as e:
                 log.warning("could not file inbox drop %s yet: %s", path.name, e)
+
+    def _still_empty(self, path: Path) -> bool:
+        """True for an empty file young enough that its writer may still be filling it in."""
+        try:
+            info = path.stat()
+        except OSError:
+            return True
+        return info.st_size == 0 and time.time() - info.st_mtime < EMPTY_DROP_SECONDS
+
+    def _reject(self, path: Path, reason: str, now: datetime, result: PassResult, st: dict) -> None:
+        """Moves a bad drop to inbox/rejected/. If it was meant for the owner, rings yellow, because
+        otherwise nobody would tell them that a note to them never arrived."""
+        try:
+            for_owner = notes.addressed_to(path, self.cfg.owner)
+            target = posting.reject_drop(self.board, path, reason, now)
+        except OSError as e:
+            log.warning("could not reject inbox drop %s yet: %s", path.name, e)
+            return
+        result.rejected.append(path.name)
+        log.warning("rejected inbox drop %s: %s", path.name, reason)
+        if not for_owner:
+            return
+        payload = beacon.alert(alert_id=f"sb-rejected-{target.stem}", color="yellow", agent="Switchboard",
+                               message=f"A note to you couldn't be filed: {target.name}\nWhy: {reason[:200]}\n"
+                                       "Open it to read it. Its sender needs to fix it and post it again.",
+                               open_path=str(target))
+        payload = signed(payload, self.cfg)
+        if self.cfg.in_quiet_hours(now):
+            st["held"].append({"thread": "", "note": target.stem, "alert": payload})
+            result.held.append(payload)
+        else:
+            self._deliver(payload, now, result.rung)
 
     def _save(self, st: dict, now: datetime) -> None:
         st["last_pass"] = notes.iso(now)
