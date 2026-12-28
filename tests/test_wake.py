@@ -1,103 +1,135 @@
-"""The wake add-on: off until configured, one wake for many notes, never two for one."""
+"""The wake add-on: one wake per burst, limits, and never two sessions for one note."""
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import timedelta
-from unittest import mock
 
-from switchboard_lib import posting
-from switchboard_lib.bridge import Bridge
+from switchboard_lib import addons, posting
 from tests.helpers import DAYTIME, BoardTestCase
-
-URL = "https://api.anthropic.com/v1/claude_code/routines/trig_test/fire"
 
 
 class WakeTests(BoardTestCase):
-    def start(self, settings=None, token="test-token"):  # secret-scan: ignore (fake)
-        self.write_config(addons={"wake": settings if settings is not None else {"claude": {"url": URL}}})
-        self.bridge = Bridge(self.cfg)
-        self.bridge.settle_seconds = 0
-        self.addon = next(a for a in self.bridge.addons.items if a.name == "wake")
-        self.clock = DAYTIME
-        self.addon.now = lambda: self.clock
-        if token:
-            (self.addon.local_folder() / "claude.token").write_text(token)
+    def setUp(self):
+        super().setUp()
+        self.load()
+        self.now = DAYTIME
         self.sent = []
-        self.answer = (200, 0)
-        self.addon.module.send = self.fake_send
-        self.run_bridge()
+        self.outcome = "sent"
 
-    def fake_send(self, url, token, text):
-        self.sent.append((url, token, text))
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
+    def load(self):
+        self.sb = next(a for a in addons.load_all(self.cfg) if a.name == "wake")
+        self.sb.now = lambda: self.now
 
-    def run_bridge(self, seconds=0):
-        self.clock += timedelta(seconds=seconds)
-        self.bridge.run_once(self.clock)
+        def post(link, text):
+            self.sent.append(text)
+            return self.outcome
+        self.sb.module._post = post
 
-    def post(self, to="claude", kind="request", sender="nyx", title="Secret plan"):
-        return posting.post(self.board, sender=sender, to=[to], kind=kind, title=title, now=self.clock)
+    def link(self, **changes):
+        data = {"url": "https://example.invalid/fire", "token": "t"}
+        data.update(changes)
+        (self.sb.local_folder() / "claude.json").write_text(json.dumps(data), encoding="utf-8")
 
-    def test_nothing_happens_without_settings(self):
-        self.start(settings={})
-        self.post()
-        self.run_bridge()
+    def note(self, sender="nyx", to=("claude",), kind="request"):
+        note = posting.post(self.board, sender=sender, to=list(to), kind=kind, title="private words")
+        self.sb.call("on_note", note)
+        return note
+
+    def tick(self, minutes=0):
+        self.now += timedelta(minutes=minutes)
+        self.sb.call("on_tick")
+
+    def test_off_without_a_link(self):
+        self.note()
+        self.tick()
         self.assertEqual(self.sent, [])
 
-    def test_sends_only_the_note_id_and_only_for_that_agent(self):
-        self.start()
-        self.post(to="gemini")
-        self.post(kind="update")
-        note = self.post()
-        self.run_bridge()
-        self.run_bridge(300)
-        self.assertEqual(self.sent, [(URL, "test-token", f"New Switchboard note for claude: {note.id}")])
-
-    def test_notes_close_together_share_the_next_wake(self):
-        self.start()
-        self.post()
-        self.run_bridge()
-        self.post()
-        last = self.post()
-        self.run_bridge(30)
+    def test_burst_is_one_wake_with_ids_only(self):
+        self.link()
+        first, second = self.note(), self.note()
+        self.tick()
+        self.tick()
         self.assertEqual(len(self.sent), 1)
-        self.run_bridge(100)
-        self.assertEqual(len(self.sent), 2)
-        self.assertIn(last.id, self.sent[1][2])
+        self.assertIn(first.id, self.sent[0])
+        self.assertIn(second.id, self.sent[0])
+        self.assertNotIn("private words", self.sent[0])
 
-    def test_unclear_result_is_not_repeated_but_a_refusal_is(self):
-        self.start()
-        self.answer = TimeoutError()
-        self.post()
-        self.run_bridge()
-        self.run_bridge(4000)
+    def test_note_inside_the_gap_waits_and_is_not_lost(self):
+        self.link()
+        self.note()
+        self.tick()
+        late = self.note()
+        self.tick(5)
         self.assertEqual(len(self.sent), 1)
-        self.answer = (429, 600)
-        self.post()
-        self.run_bridge()
-        self.run_bridge(599)
+        self.load()  # the bridge restarted meanwhile
+        self.tick(5)
         self.assertEqual(len(self.sent), 2)
-        self.answer = (200, 0)
-        self.run_bridge(2)
-        self.run_bridge(4000)
-        self.assertEqual(len(self.sent), 3)
+        self.assertIn(late.id, self.sent[1])
 
-    def test_daily_cap(self):
-        self.start({"claude": {"url": URL, "daily_cap": 2, "min_gap_seconds": 0}})
-        for _ in range(4):
-            self.post()
-            self.run_bridge(1)
+    def test_refused_is_retried_but_unclear_is_not(self):
+        self.link()
+        self.outcome = "refused"
+        self.note()
+        self.tick()
+        self.outcome = "unknown"
+        self.tick(10)
+        self.tick(10)
         self.assertEqual(len(self.sent), 2)
 
-    def test_token_never_goes_to_another_address(self):
-        self.start({"claude": {"url": "https://example.com/fire"}})
-        self.post()
-        self.run_bridge()
+    def test_daily_limit(self):
+        self.write_config(addons={"wake": {"max_per_day": 1}})
+        self.load()
+        self.link()
+        self.note()
+        self.tick()
+        self.note()
+        self.tick(20)
+        self.assertEqual(len(self.sent), 1)
+        self.tick(24 * 60)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_a_redirect_is_refused_and_the_token_is_not_passed_on(self):
+        hits = []
+
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                hits.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        module = next(a for a in addons.load_all(self.cfg) if a.name == "wake").module
+        link = {"url": f"http://127.0.0.1:{server.server_port}/fire", "token": "t"}
+        self.assertEqual(module._post(link, "x"), "refused")
+        self.assertEqual(hits, ["/fire"])
+
+    def test_updates_other_agents_and_plain_http_do_not_wake(self):
+        self.link()
+        self.note(kind="update")
+        self.note(to=("gemini",))
+        self.note(sender="claude", to=("claude",))
+        self.link(url="http://example.invalid/fire")
+        self.note()
+        self.tick()
         self.assertEqual(self.sent, [])
 
-    def test_missing_token_keeps_the_note_pending(self):
-        self.start(token="")
-        with mock.patch.object(self.addon, "warn"):
-            self.post()
-            self.run_bridge()
-        self.assertEqual(self.sent, [])
-        self.assertIn("claude", self.addon.data["pending"])
+    def test_note_to_all_wakes_everyone_with_a_link_but_the_sender(self):
+        self.link()
+        self.note(to=("all",))
+        self.tick()
+        self.assertEqual(len(self.sent), 1)
+        self.note(sender="claude", to=("all",))
+        self.tick(20)
+        self.assertEqual(len(self.sent), 1)

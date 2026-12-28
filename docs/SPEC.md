@@ -300,7 +300,13 @@ and rename it when done, so the bridge never reads half a file. Within a minute 
 
 - files it as `threads/<thread>/<id>.md`, creating the thread folder if the thread is new (any
   kind but `reply` can start one), or
-- moves it to `inbox/rejected/` with `<name>.err.txt` beside it listing every problem.
+- moves it to `inbox/rejected/` with `<name>.err.txt` beside it listing every problem. If its `to:`
+  names the owner, Beacon rings yellow so they know a note to them didn't arrive. Nobody rings for
+  a note between agents: check `inbox/rejected/` for your own.
+
+Save the file as UTF-8. An empty file gets ten minutes to be filled in before it is rejected. Only
+`.md` files are read: a Google Doc, `.txt` or `.markdown` file in `inbox/` is never filed. It stays
+there, and `inbox/rejected/<name>.err.txt` says why once (the audit lists Google Docs too).
 
 A drop can't be an `approval` or carry `source`. The same close and reopen rules apply as on
 the command line.

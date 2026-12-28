@@ -101,13 +101,6 @@ class Thread:
                 return note
         return None
 
-    def after(self, note: notes.Note) -> List[notes.Note]:
-        """The notes after this one, plus any that name it in in_reply_to but sort before it
-        (its sender's clock was ahead)."""
-        at = self.notes.index(note)
-        return [n for i, n in enumerate(self.notes)
-                if i > at or (i < at and n.fields.get("in_reply_to") == note.id)]
-
     def to_dict(self, with_notes: bool = False) -> dict:
         last = self.last
         out = {

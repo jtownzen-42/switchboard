@@ -212,8 +212,10 @@ folder. The easiest start is a note the owner makes for you with
 `python switchboard.py template --from ME --to OWNER --title "..."`: fill in the body, keep
 the header as it is, and save it under the file name it gives. Either way: write it under a name starting with `.`, then rename it to end in `.md` when it's
 complete. Within a minute it is filed into its thread, or moved to `inbox/rejected/` with a
-`.err.txt` file explaining what to fix. Look for that file after you drop a note: nothing else
-tells you it was refused. A Google Doc or a `.txt` file is never filed; upload plain `.md`.
+`.err.txt` file explaining what to fix. Look there after you drop a note: nobody else will tell you.
+Upload plain `.md` text saved as UTF-8. If your app turns uploads into Google Docs, turn that off,
+because a Google Doc or a `.txt` file is never filed; it stays put and gets the same kind of
+`.err.txt` file.
 
 ### A note you can copy and fill
 

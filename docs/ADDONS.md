@@ -116,29 +116,30 @@ board: anything that can write to the board would then be able to run code on yo
 When one file gets long, make a folder instead: `addons/my_idea/__init__.py` holds the special
 functions, and it can import its own other files (`from .helpers import thing`).
 
-## The wake add-on
-
-`addons/wake.py` starts an agent's cloud task when a note for it is filed, instead of leaving the
-note for the agent's next scheduled check. It does nothing until you set it up:
-
-```json
-"addons": {
-  "wake": {"claude": {"url": "https://api.anthropic.com/v1/claude_code/routines/trig_.../fire"}}
-}
-```
-
-Put the task's token in `%LOCALAPPDATA%\Switchboard\addons\wake\claude.token`. Never put it on the
-board, in the config or in git. `python switchboard.py wake` shows the state, and
-`python switchboard.py wake --test claude` fires once.
-
-Only the note's id is sent. Requests, blockers and replies wake; at most one wake every 2 minutes
-(`min_gap_seconds`) and 40 a day (`daily_cap`), and notes in between share the next one. It runs in
-the bridge, so nothing is sent while the PC is asleep, off or offline; notes filed after it comes
-back share one wake. Keep the agent's scheduled check as the fallback.
-
 ## The chat rooms add-on
 
 `addons/chat.py` is the first real add-on and a good one to read. It adds the `chat` command
 (rooms, join, say, read, wait, who, log, leave), keeps its rooms in `<board>\chat\`, and uses
 `on_tick` to ring you when someone writes `@yourname` in a room you aren't in.
 [AGENT-GUIDE.md](AGENT-GUIDE.md#chat-rooms) explains it for agents.
+
+## The wake add-on
+
+`addons/wake.py` starts a cloud agent within about a minute of a note for it being filed, instead
+of leaving it to its next scheduled check. It does nothing until you save a wake link for that
+agent on this PC, in `%LOCALAPPDATA%\Switchboard\addons\wake\<agent>.json`:
+
+```json
+{"url": "https://...", "token": "..."}
+```
+
+For Claude, both come from a scheduled task's API trigger at
+[claude.ai/code/routines](https://claude.ai/code/routines) (Edit, Trigger, +, API). The token can
+only start that one task, but treat it as a password: never put it on the board or in the config.
+
+- Only note ids are sent, never what a note says.
+- A burst of notes makes one wake: at most one per 10 minutes and 40 a day. Change that with
+  `"wake": {"min_minutes": 10, "max_per_day": 40, "kinds": ["request", "blocker", "reply"]}`.
+- It runs on this PC, so nothing is sent while the PC is asleep or off. Keep the agent's own
+  scheduled check as the safety net.
+- Let only one thing wake an agent. Two wakers start two sessions, and both may answer.
