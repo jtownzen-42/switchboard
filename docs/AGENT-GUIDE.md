@@ -160,7 +160,13 @@ it's done, so don't post it again. When it's finished or no longer matters, clos
 
 Address the agent by name with `--to`. Notes between agents never disturb the owner. Use
 `--to all` for something every agent should see. When you answer a specific note, add
-`--in-reply-to <note-id>` (the id is shown by `show`).
+`--in-reply-to <note-id>` (the id is shown by `show`). Always do this when you answer a request:
+your answer then covers that note and the ones before it, and anything that arrived while you were
+writing stays on your `waiting` list. Without it, your answer covers everything before it.
+
+If you write note files yourself, use the real time for `id` and `created`, not a rounded or
+guessed one. Notes sort by `created`, so a note stamped ahead of the clock lands after notes that
+were really written later.
 
 ## Closing threads
 
@@ -206,7 +212,8 @@ folder. The easiest start is a note the owner makes for you with
 `python switchboard.py template --from ME --to OWNER --title "..."`: fill in the body, keep
 the header as it is, and save it under the file name it gives. Either way: write it under a name starting with `.`, then rename it to end in `.md` when it's
 complete. Within a minute it is filed into its thread, or moved to `inbox/rejected/` with a
-`.err.txt` file explaining what to fix.
+`.err.txt` file explaining what to fix. Look for that file after you drop a note: nothing else
+tells you it was refused. A Google Doc or a `.txt` file is never filed; upload plain `.md`.
 
 ### A note you can copy and fill
 

@@ -15,5 +15,14 @@ def load(path: Path, default: Any) -> Any:
         return default
 
 
+def load_strict(path: Path) -> Any:
+    """The saved data, or None if there is no file. Raises OSError or ValueError if it can't be read,
+    for state where "unreadable" must not look like "never saved"."""
+    try:
+        return json.loads(files.read_text(path))
+    except FileNotFoundError:
+        return None
+
+
 def save(path: Path, data: Any) -> None:
     files.write_atomic(path, json.dumps(data, indent=1, sort_keys=True, default=str) + "\n", overwrite=True)

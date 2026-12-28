@@ -50,7 +50,7 @@ def is_urgent(note: notes.Note, owner: str) -> bool:
 
 
 def settled(note: notes.Note, later: List[notes.Note], owner: str) -> bool:
-    """Did the owner finish this one? `later` is every note after it in its thread."""
+    """Did the owner finish this one? `later` is thread.after(note)."""
     for n in later:
         if n.sender != owner or notes.is_holding_reply(n):
             continue
@@ -68,8 +68,8 @@ def find(board: Board, now: Optional[datetime] = None) -> List[Item]:
     for thread in board.threads():
         if thread.is_closed:
             continue
-        for i, note in enumerate(thread.notes):
-            later = thread.notes[i + 1:]
+        for note in thread.notes:
+            later = thread.after(note)
             if note.sender == owner or not is_urgent(note, owner) or settled(note, later, owner):
                 continue
             held = [n for n in later if n.sender == owner and notes.is_holding_reply(n)
