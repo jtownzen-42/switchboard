@@ -163,6 +163,14 @@ class StateTests(MessageCase):
         (flags.folder(self.board) / f"{damaged.id}.txt").write_bytes(b"\xff\xfe")
         bad = lambda: sorted(i.where for i in audit.run(self.cfg, DAYTIME + MIN) if i.category == "bad_flag")
         self.assertEqual(bad(), sorted(f"docs/flags/{n.id}.txt" for n in (forged, damaged)))
+        listing = files.visible_children
+
+        def busy(folder):
+            if folder == flags.folder(self.board):
+                raise PermissionError("in use")
+            return listing(folder)
+        with mock.patch.object(files, "visible_children", busy):  # the rest of the audit still runs
+            self.assertEqual(bad(), [])
         self.cfg.beacon_key_path.unlink()  # nothing can be checked, so nothing is reported
         self.assertEqual(bad(), [])
 

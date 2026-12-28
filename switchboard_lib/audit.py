@@ -115,7 +115,11 @@ def run(cfg: Config, now: Optional[datetime] = None) -> List[Issue]:
             issues.append(Issue("google_doc", rel(path), "Drive converted this to a Google Doc; save it as a plain .md file"))
 
     # Without the key no flag can be checked, so there is nothing to say about any one of them.
-    for path in files.visible_children(flags.folder(board)) if key is not None else []:
+    try:
+        flag_files = list(files.visible_children(flags.folder(board))) if key is not None else []
+    except OSError:  # Drive is busy with the folder: the next audit looks again
+        flag_files = []
+    for path in flag_files:
         if path.suffix != ".txt" or files.is_conflict_copy(path):
             continue
         try:
