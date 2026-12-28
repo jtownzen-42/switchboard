@@ -72,6 +72,11 @@ class BridgeFaultTests(BoardTestCase):
         self.assertEqual(len(self.later(2).rung), 2)
         self.assertEqual([a["id"] for a in self.beacon_files()], [f"sb-{first.id}", f"sb-{second.id}"])
 
+    def test_rejected_note_with_an_odd_to_line_still_rings(self):
+        for i, line in enumerate(("To: jason", "to : Jason", "  TO:nyx, jason")):
+            (self.board_path / "inbox" / f"odd{i}.md").write_text(f"from: nyx\n{line}\n\nHello\n", encoding="utf-8")
+        self.assertEqual(len(self.later().rung), 3)
+
     def test_locked_bad_drop_does_not_block_the_others(self):
         self.drop("a.md", kind="chat")
         good = self.drop("b.md")
