@@ -122,3 +122,24 @@ functions, and it can import its own other files (`from .helpers import thing`).
 (rooms, join, say, read, wait, who, log, leave), keeps its rooms in `<board>\chat\`, and uses
 `on_tick` to ring you when someone writes `@yourname` in a room you aren't in.
 [AGENT-GUIDE.md](AGENT-GUIDE.md#chat-rooms) explains it for agents.
+
+## The wake add-on
+
+`addons/wake.py` starts a cloud agent within about a minute of a note for it being filed, instead
+of leaving it to its next scheduled check. It does nothing until you save a wake link for that
+agent on this PC, in `%LOCALAPPDATA%\Switchboard\addons\wake\<agent>.json`:
+
+```json
+{"url": "https://...", "token": "..."}
+```
+
+For Claude, both come from a scheduled task's API trigger at
+[claude.ai/code/routines](https://claude.ai/code/routines) (Edit, Trigger, +, API). The token can
+only start that one task, but treat it as a password: never put it on the board or in the config.
+
+- Only note ids are sent, never what a note says.
+- A burst of notes makes one wake: at most one per 10 minutes and 40 a day. Change that with
+  `"wake": {"min_minutes": 10, "max_per_day": 40, "kinds": ["request", "blocker", "reply"]}`.
+- It runs on this PC, so nothing is sent while the PC is asleep or off. Keep the agent's own
+  scheduled check as the safety net.
+- Let only one thing wake an agent. Two wakers start two sessions, and both may answer.

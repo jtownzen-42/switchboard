@@ -4,6 +4,7 @@ Each function checks every rule first and writes nothing if one fails (raising N
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -11,6 +12,8 @@ from typing import Dict, List, Optional
 from . import files, notes
 from .board import Board, Thread
 from .notes import Note, NoteError
+
+log = logging.getLogger("switchboard.posting")
 
 # Only Agent Beacon writes approvals (and it signs them); close and reopen have their own commands.
 CLI_KINDS = tuple(k for k in notes.KINDS if k not in ("approval", "close", "reopen"))
@@ -167,7 +170,10 @@ def reject_drop(board: Board, path: Path, reason: str, now: Optional[datetime] =
     if target.exists():
         target = board.rejected / f"{path.stem}-{now.strftime('%Y%m%d%H%M%S')}{path.suffix}"
     files.move(path, target)
-    files.write_atomic(target.with_name(target.name + ".err.txt"),
-                       f"Rejected {notes.iso(now)}: {reason}\n\nFix the note and drop it in inbox/ again.\n",
-                       overwrite=True)
+    try:
+        files.write_atomic(target.with_name(target.name + ".err.txt"),
+                           f"Rejected {notes.iso(now)}: {reason}\n\nFix the note and drop it in inbox/ again.\n",
+                           overwrite=True)
+    except OSError as e:  # the drop has already moved, so the caller must still hear it was rejected
+        log.warning("could not write the reason beside %s: %s", target.name, e)
     return target
