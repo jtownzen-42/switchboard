@@ -1,5 +1,7 @@
 """The wake add-on: one wake per burst, limits, and never two sessions for one note."""
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import timedelta
 from unittest import mock
 
@@ -87,6 +89,33 @@ class WakeTests(BoardTestCase):
         self.tick(24 * 60)
         self.assertEqual(len(self.sent), 2)
 
+    def test_a_redirect_is_refused_and_the_token_is_not_passed_on(self):
+        hits = []
+
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                hits.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        module = next(a for a in addons.load_all(self.cfg) if a.name == "wake").module
+        link = {"url": f"http://127.0.0.1:{server.server_port}/fire", "token": "t"}
+        self.assertEqual(module._post(link, "x"), "refused")
+        self.assertEqual(hits, ["/fire"])
+
     def test_updates_other_agents_and_plain_http_do_not_wake(self):
         self.link()
         self.note(kind="update")
@@ -107,9 +136,9 @@ class WakeTests(BoardTestCase):
         self.assertEqual(len(self.sent), 1)
 
     def test_request_carries_the_headers_the_wake_endpoint_requires(self):
-        with mock.patch("urllib.request.urlopen") as urlopen:
+        with mock.patch("urllib.request.OpenerDirector.open") as send:
             self.assertEqual(self.real_post({"url": "https://example.invalid/fire", "token": "t"}, "ids"), "sent")
-        request = urlopen.call_args[0][0]
+        request = send.call_args[0][0]
         self.assertEqual(request.get_header("Authorization"), "Bearer t")
         self.assertEqual(request.get_header("Anthropic-version"), "2023-06-01")
         self.assertTrue(request.get_header("Anthropic-beta"))

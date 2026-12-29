@@ -84,15 +84,20 @@ def _link(sb, agent):
     return link if good else None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None  # a redirect would carry the token to another address
+
+
 def _post(link, text):
     """'sent'; 'refused' (the server said no, so trying again is safe); or 'unknown' (no clear answer)."""
     request = urllib.request.Request(link["url"], data=json.dumps({"text": text}).encode("utf-8"), headers={
         "Authorization": f"Bearer {link['token']}", "Content-Type": "application/json",
         "anthropic-version": "2023-06-01", "anthropic-beta": BETA})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS):
             return "sent"
     except urllib.error.HTTPError as e:
-        return "refused" if e.code == 429 or 400 <= e.code < 500 else "unknown"
+        return "refused" if 300 <= e.code < 500 else "unknown"
     except OSError:
         return "unknown"

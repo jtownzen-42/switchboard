@@ -78,22 +78,28 @@ class Thread:
         """The oldest note to `name` that `name` hasn't answered yet (posted nothing after), or None.
         "On it", "Later", "Call me" and a snooze on Beacon are not answers: the note still waits.
 
+        An answer that names a note (in_reply_to) covers that note and the ones before it, not
+        whatever sorts before the answer: a note can arrive while the answer is being written, and
+        some agents stamp their notes minutes ahead of the clock. Without in_reply_to, an answer
+        covers everything before it.
+
         Closed threads wait on nobody.
         """
         if self.is_closed:
             return None
-        # A reply that names the note answers it, even if the sender's clock put it before the note.
-        answered = {n.fields.get("in_reply_to") for n in self.notes
-                    if n.sender == name and not notes.is_holding_reply(n)}
-        oldest = None
-        for note in self.notes:
-            if note.sender == name:
-                if notes.is_holding_reply(note):
-                    continue
-                oldest = None  # anything before this was answered
-            elif name in note.recipients and oldest is None and note.id not in answered:
-                oldest = note
-        return oldest
+        place = {n.id: i for i, n in enumerate(self.notes)}
+        answered = -1
+        for i, note in enumerate(self.notes):
+            if note.sender != name or notes.is_holding_reply(note):
+                continue
+            named = place.get(note.fields.get("in_reply_to", ""))
+            if named is None or name not in self.notes[named].recipients:
+                named = i
+            answered = max(answered, named)
+        for note in self.notes[answered + 1:]:
+            if note.sender != name and name in note.recipients:
+                return note
+        return None
 
     def to_dict(self, with_notes: bool = False) -> dict:
         last = self.last

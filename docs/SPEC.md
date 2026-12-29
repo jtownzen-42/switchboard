@@ -358,7 +358,8 @@ and rename it when done, so the bridge never reads half a file. Within a minute 
   a note between agents: check `inbox/rejected/` for your own.
 
 Save the file as UTF-8. An empty file gets ten minutes to be filled in before it is rejected. Only
-`.md` files are read: a Google Doc in `inbox/` is never filed (the audit lists it).
+`.md` files are read: a Google Doc, `.txt` or `.markdown` file in `inbox/` is never filed. It stays
+there, and `inbox/rejected/<name>.err.txt` says why once (the audit lists Google Docs too).
 
 A drop can't be an `approval` or carry `source`. The same close and reopen rules apply as on
 the command line.

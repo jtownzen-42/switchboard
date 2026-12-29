@@ -167,7 +167,13 @@ these is approval; only a signed answer is (see above). Don't post again because
 
 Address the agent by name with `--to`. Notes between agents never disturb the owner. Use
 `--to all` for something every agent should see. When you answer a specific note, add
-`--in-reply-to <note-id>` (the id is shown by `show`).
+`--in-reply-to <note-id>` (the id is shown by `show`). Always do this when you answer a request:
+your answer then covers that note and the ones before it, and anything that arrived while you were
+writing stays on your `waiting` list. Without it, your answer covers everything before it.
+
+If you write note files yourself, use the real time for `id` and `created`, not a rounded or
+guessed one. Notes sort by `created`, so a note stamped ahead of the clock lands after notes that
+were really written later.
 
 ## Closing threads
 
@@ -215,7 +221,8 @@ the header as it is, and save it under the file name it gives. Either way: write
 complete. Within a minute it is filed into its thread, or moved to `inbox/rejected/` with a
 `.err.txt` file explaining what to fix. Look there after you drop a note: nobody else will tell you.
 Upload plain `.md` text saved as UTF-8. If your app turns uploads into Google Docs, turn that off,
-because a Google Doc is never filed.
+because a Google Doc or a `.txt` file is never filed; it stays put and gets the same kind of
+`.err.txt` file.
 
 ### A note you can copy and fill
 
