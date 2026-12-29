@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import beacon, files, heartbeat, notes, state
+from . import beacon, files, flags, heartbeat, notes, state
 from .board import Board, BoardError, note_files
 from .config import Config
 
@@ -26,6 +26,7 @@ CATEGORIES = {
     "unreadable": "Board can't be read",
     "bad_note": "Notes with missing or bad fields",
     "fake_owner": "Notes that claim to be the owner's answer but aren't signed by Beacon",
+    "bad_flag": "Message flags that don't count (not signed by Beacon, or damaged)",
     "duplicate": "Duplicates",
     "broken_link": "Broken thread links",
     "conflict": "Google Drive conflict copies",
@@ -112,6 +113,23 @@ def run(cfg: Config, now: Optional[datetime] = None) -> List[Issue]:
             issues.append(Issue("conflict", rel(path), "compare it with the original, keep one, delete the other"))
         if path.suffix.lower() in GOOGLE_DOC_SUFFIXES:
             issues.append(Issue("google_doc", rel(path), "Drive converted this to a Google Doc; save it as a plain .md file"))
+
+    # Without the key no flag can be checked, so there is nothing to say about any one of them.
+    try:
+        flag_files = list(files.visible_children(flags.folder(board))) if key is not None else []
+    except OSError:  # Drive is busy with the folder: the next audit looks again
+        flag_files = []
+    for path in flag_files:
+        if path.suffix != ".txt" or files.is_conflict_copy(path):
+            continue
+        try:
+            good = flags.parse(files.read_text(path), path.stem, cfg.owner, key) is not None
+        except UnicodeDecodeError:
+            good = False
+        except OSError:  # Drive is busy with it: the next audit looks again
+            continue
+        if not good:
+            issues.append(Issue("bad_flag", rel(path), "ignored, so its message still shows; press the flag again in Agent Beacon"))
 
     for path in files.visible_children(board.inbox):
         if path.is_file() and now.timestamp() - path.stat().st_mtime > INBOX_GRACE.total_seconds():

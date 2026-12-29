@@ -6,7 +6,8 @@ Rules (docs/SPEC.md has the full list):
   - priority urgent -> red (rings anytime), at most once per thread per hour; a second
     urgent note in that hour rings yellow instead. blocker -> yellow. refund -> orange. sale -> green with a cha-ching.
     Anything else to the owner -> yellow.
-  - Yellow is held during quiet hours and released when they end, minus threads closed meanwhile.
+  - Yellow is held during quiet hours and released when they end, minus threads closed
+    and messages the owner answered, marked done or cleared meanwhile.
   - A note with `alert: yes` (posted with --alert, --color or --sound) rings with the colour and
     sound its sender chose, even if its kind is silent or it isn't addressed to the owner. The same
     limits apply: red and loud sounds (siren, urgent) at most once per thread per hour, and every
@@ -43,7 +44,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import addons, beacon, config, files, flags, heartbeat, messages, notes, posting, sounds, state, urgent
-from .board import Board, BoardError, note_files
+from .board import Board, BoardError, Thread, note_files
 from .config import Config
 from .notes import Note, NoteError
 
@@ -59,6 +60,8 @@ APPROVE_CHOICES = ["Approve", "Not now", "Call me"]   # a request or blocker: th
 QUICK_CHOICES = ["On it", "Later", "Call me"]          # anything else: let the agent know it was seen
 URGENT_CHOICES = ["Done", "On it", "Later", "Call me"]  # on the urgent list: Done takes it off
 
+DUE_ID = "sb-due-"  # starts the alert id of a deadline reminder
+
 log = logging.getLogger("switchboard.bridge")
 
 
@@ -67,7 +70,7 @@ class PassResult:
     rung: List[dict] = field(default_factory=list)
     held: List[dict] = field(default_factory=list)
     released: List[dict] = field(default_factory=list)
-    dropped: List[str] = field(default_factory=list)     # held alerts dropped because the thread closed
+    dropped: List[str] = field(default_factory=list)     # held alerts dropped: closed or finished meanwhile
     filed: List[str] = field(default_factory=list)       # inbox drops filed into threads
     rejected: List[str] = field(default_factory=list)    # inbox drops moved to inbox/rejected/
     unreadable: List[str] = field(default_factory=list)  # drops of a type Switchboard can't file (Google Docs, .txt)
@@ -351,11 +354,15 @@ class Bridge:
         due_passed = self._ring_due(st, now, outgoing, result)
 
         if st["held"] and not self.cfg.in_quiet_hours(now):
+            found = flags.Flags(self.board)
             for item in st["held"]:
                 thread = self.board.get(item["thread"]) if item["thread"] else None
                 if item["thread"] and (thread is None or thread.is_closed):
                     result.dropped.append(item["note"])
                     log.info("dropped held yellow, thread closed: %s", item["note"])
+                elif thread is not None and self._finished(item, thread, found):
+                    result.dropped.append(item["note"])
+                    log.info("dropped held alert, the owner already finished it: %s", item["note"])
                 else:
                     if thread is not None and "created" not in item["alert"]:  # held by a version that didn't send it
                         item["alert"].update(next((created_field(n) for n in thread.notes if n.id == item["note"]), {}))
@@ -399,6 +406,17 @@ class Bridge:
         if self.cfg.owner not in note.recipients and "all" not in note.recipients:
             return
         st["due"][note.id] = {"due": notes.iso(due), "thread": note.thread, "rung": ""}
+
+    def _finished(self, item: dict, thread: Thread, found: flags.Flags) -> bool:
+        """Did the owner finish a held alert's message before it could ring? On it, Later and Call me
+        don't count, and clearing a message doesn't cancel its deadline."""
+        note = next((n for n in thread.notes if n.id == item["note"]), None)
+        if note is None:
+            return False
+        if item["alert"]["id"].startswith(DUE_ID):
+            return urgent.settled(note, urgent.after(thread, note), self.cfg.owner, found)
+        replies = messages.answers_in(thread, found.key).get(note.id, [])
+        return messages.state_of(note, replies, found) in (flags.DONE, flags.CLEARED)
 
     def _read_flag_marks(self) -> Dict[str, Tuple[int, int]]:
         try:
@@ -482,7 +500,7 @@ class Bridge:
             extra = {"board_thread": note.thread, "board_note": note.path.name,
                      "board_reply_to": note.sender, "board_in_reply_to": note.id}
         extra.update(created_field(note))
-        payload = beacon.alert(alert_id=f"sb-due-{note.id}", color="red",
+        payload = beacon.alert(alert_id=f"{DUE_ID}{note.id}", color="red",
                                agent=f"Switchboard reminder: {note.sender}", message=message,
                                open_path=str(note.path) if note.path else "",
                                choices=choices_for(note, self.cfg) if note.path else None, extra=extra, rings=notes.UNTIL_PRESSED)

@@ -249,7 +249,7 @@ signature = "hmac-sha256:" + hex( HMAC-SHA256( same key,
 Only Agent Beacon writes flag files; Switchboard only reads them. A file that is malformed,
 unsigned, wrongly signed, not `by` the owner, or whose `note` doesn't match its file name is
 ignored, and so is any name starting with a dot. The message then stays as it was, so an agent
-can't make a flag that hides one. Both sides test the same fixed example (`tests/test_messages.py` here).
+can't make a flag that hides one, and the audit reports the file. Both sides test the same fixed example (`tests/test_messages.py` here).
 
 `docs/flags/baseline.txt` is written once, the first time Agent Beacon starts with Messages, so the
 board's past doesn't all show as new: `note` is the word `baseline` and `flag` is `cleared`.

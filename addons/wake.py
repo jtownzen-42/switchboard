@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 
 KINDS = ("request", "blocker", "reply")
 TIMEOUT_SECONDS = 10
+BETA = "experimental-cc-routine-2026-04-01"  # Claude's wake endpoint requires it; other servers ignore it
 
 
 def on_note(sb, note):
@@ -92,7 +93,7 @@ def _post(link, text):
     """'sent'; 'refused' (the server said no, so trying again is safe); or 'unknown' (no clear answer)."""
     request = urllib.request.Request(link["url"], data=json.dumps({"text": text}).encode("utf-8"), headers={
         "Authorization": f"Bearer {link['token']}", "Content-Type": "application/json",
-        "anthropic-version": "2023-06-01"})
+        "anthropic-version": "2023-06-01", "anthropic-beta": BETA})
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS):
             return "sent"

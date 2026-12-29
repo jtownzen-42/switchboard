@@ -3,6 +3,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import timedelta
+from unittest import mock
 
 from switchboard_lib import addons, posting
 from tests.helpers import DAYTIME, BoardTestCase
@@ -23,7 +24,7 @@ class WakeTests(BoardTestCase):
         def post(link, text):
             self.sent.append(text)
             return self.outcome
-        self.sb.module._post = post
+        self.real_post, self.sb.module._post = self.sb.module._post, post
 
     def link(self, **changes):
         data = {"url": "https://example.invalid/fire", "token": "t"}
@@ -133,3 +134,11 @@ class WakeTests(BoardTestCase):
         self.note(sender="claude", to=("all",))
         self.tick(20)
         self.assertEqual(len(self.sent), 1)
+
+    def test_request_carries_the_headers_the_wake_endpoint_requires(self):
+        with mock.patch("urllib.request.OpenerDirector.open") as send:
+            self.assertEqual(self.real_post({"url": "https://example.invalid/fire", "token": "t"}, "ids"), "sent")
+        request = send.call_args[0][0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer t")
+        self.assertEqual(request.get_header("Anthropic-version"), "2023-06-01")
+        self.assertTrue(request.get_header("Anthropic-beta"))

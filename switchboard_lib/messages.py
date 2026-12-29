@@ -64,6 +64,16 @@ def state_of(note: notes.Note, replies: List[notes.Note], flags: Flags) -> str:
     return NEW
 
 
+def answers_in(thread: Thread, key: Optional[bytes]) -> Dict[str, List[notes.Note]]:
+    """The owner's genuine replies in a thread, by the id of the note they answer, oldest first.
+    Only signed answers count: anyone can write `from: <owner>`, and that must not hide a message."""
+    replies: Dict[str, List[notes.Note]] = {}
+    for note in thread.notes:
+        if notes.is_owner_reply(note, key) and note.fields.get("in_reply_to"):
+            replies.setdefault(note.fields["in_reply_to"], []).append(note)
+    return replies
+
+
 def collect(board: Board, *, everyone: bool = False, archived: bool = False, flags: Optional[Flags] = None,
             threads: Optional[List[Thread]] = None) -> List[Message]:
     """Newest first. Closed threads count until tidy moves them to done/; `archived` adds those too.
@@ -72,11 +82,7 @@ def collect(board: Board, *, everyone: bool = False, archived: bool = False, fla
     flags = flags or Flags(board)
     found = []
     for thread in board.threads(include_done=archived) if threads is None else threads:
-        replies: Dict[str, List[notes.Note]] = {}
-        for note in thread.notes:
-            # Only signed answers count: anyone can write `from: <owner>`, and that must not hide a message.
-            if notes.is_owner_reply(note, flags.key) and note.fields.get("in_reply_to"):
-                replies.setdefault(note.fields["in_reply_to"], []).append(note)
+        replies = answers_in(thread, flags.key)
         for note in thread.notes:
             to_owner = owner in note.recipients or "all" in note.recipients
             if is_message(note, owner, flags.key) and (everyone or to_owner):
